@@ -43,19 +43,10 @@ import {
   fetchUserDataFromCloud,
   syncAllDataToCloud,
   CloudPayload,
-  cloudSavePerson,
-  cloudDeletePerson,
-  cloudSaveKhataRecord,
-  cloudDeleteKhataRecord,
-  cloudSaveTransaction,
-  cloudDeleteTransaction,
-  cloudSaveAccount,
-  cloudDeleteAccount,
   cloudSaveCategory,
   cloudDeleteCategory,
   cloudSaveSubcategory,
   cloudDeleteSubcategory,
-  cloudSaveTransfer,
   cloudSaveBudget,
   cloudSaveUserSettings,
   cloudSaveMessage,
@@ -63,17 +54,39 @@ import {
   logDbOperation,
 } from '../services/cloudSync';
 import {
-  processSyncQueue,
-  subscribeToSyncQueue,
-  clearSyncQueue,
-} from '../services/offlineSyncQueue';
-import {
   createWalletBackup,
   getBackupHistory,
   getLastBackupTimestamp,
   checkAndTriggerAutoBackup,
   WalletBackupEntry,
 } from '../services/backupService';
+import {
+  saveLocalTransaction,
+  getLocalTransactions,
+  deleteLocalTransaction,
+  saveLocalKhataRecord,
+  getLocalKhataRecords,
+  deleteLocalKhataRecord,
+  saveLocalPerson,
+  getLocalPeople,
+  deleteLocalPerson,
+  saveLocalAccount,
+  getLocalAccounts,
+  deleteLocalAccount,
+  saveLocalTransfer,
+  getLocalTransfers,
+  enqueueSync,
+  getPendingSyncCount,
+  clearLocalDatabase,
+} from '../lib/database/sqlite';
+import {
+  drainSyncQueue,
+  subscribeToSyncStatus,
+  initializeSyncEngine,
+  setActiveSyncUser,
+} from '../services/offlineSyncService';
+import { isOnlineSync } from '../lib/network/networkMonitor';
+import { parseSpreadsheetBackup } from '../services/excelCsvService';
 import {
   calculateIncomeExpenseSummary,
   calculateKhataSummary,
@@ -97,6 +110,7 @@ interface WalletContextType {
   exportAllDataJson: () => string;
   exportTransactionsCsv: () => string;
   restoreFromJsonBackup: (jsonString: string) => Promise<{ success: boolean; restoredCount: number; error?: string }>;
+  restoreFromSpreadsheetContent: (content: string) => Promise<{ success: boolean; restoredCount: number; error?: string }>;
 
   // Backups & Snapshots
   triggerBackupNow: () => Promise<{ success: boolean; backup?: WalletBackupEntry; error?: string }>;
@@ -225,7 +239,7 @@ interface WalletContextType {
   processDueRecurringTransactions: () => number;
 
   // Unified Quick Add
-  quickAdd: (payload: QuickAddPayload) => Promise<{ success: boolean; error?: string }>;
+  quickAdd: (payload: QuickAddPayload) => Promise<{ success: boolean; isOffline?: boolean; error?: string }>;
 
   // System
   resetToDefaults: () => void;
@@ -314,20 +328,29 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [backupHistory, setBackupHistoryState] = useState<WalletBackupEntry[]>([]);
   const [lastBackupTime, setLastBackupTime] = useState<string | null>(null);
 
-  // Subscribe to offline sync queue
+  // Initialize Background Sync Engine and Status Listener
   useEffect(() => {
-    const unsub = subscribeToSyncQueue((count, isSyncing) => {
+    setActiveSyncUser(user?.id || null);
+    initializeSyncEngine(user?.id || undefined);
+
+    const unsubscribe = subscribeToSyncStatus((status, count) => {
       setPendingSyncCount(count);
-      if (isSyncing) {
+      if (status === 'syncing') {
         setSyncState('syncing');
-      } else if (count === 0) {
+      } else if (status === 'synced') {
         setSyncState('synced');
-      } else {
+        setLastSyncedAt(new Date().toLocaleTimeString());
+      } else if (status === 'offline') {
         setSyncState('offline');
+      } else if (status === 'error') {
+        setSyncState('error');
+      } else {
+        setSyncState(count > 0 ? 'syncing' : 'synced');
       }
     });
-    return unsub;
-  }, []);
+
+    return unsubscribe;
+  }, [user?.id]);
 
   // Refresh backup history
   const refreshBackupHistory = useCallback(async () => {
@@ -387,6 +410,26 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
 
         if (!isMounted) return;
+
+        // Load persistent local records from Expo SQLite
+        try {
+          const [localTxs, localKhata, localPeople, localAccs, localTransfers, pendingCnt] = await Promise.all([
+            getLocalTransactions(),
+            getLocalKhataRecords(),
+            getLocalPeople(),
+            getLocalAccounts(),
+            getLocalTransfers(),
+            getPendingSyncCount(),
+          ]);
+          if (localTxs.length > 0) setTransactions(localTxs);
+          if (localKhata.length > 0) setCreditDebtRecords(localKhata);
+          if (localPeople.length > 0) setPeople(localPeople);
+          if (localAccs.length > 0) setAccounts(localAccs);
+          if (localTransfers.length > 0) setAccountTransfers(localTransfers);
+          setPendingSyncCount(pendingCnt);
+        } catch (sqliteErr) {
+          console.warn('[SQLite Hydrate Notice]', sqliteErr);
+        }
 
         // 1. App Mode
         const mode = dataMap[STORAGE_KEYS.APP_MODE];
@@ -610,8 +653,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.warn('[Offline Cache Preload Notice]', cacheErr);
       }
 
-      // Step B: Query Supabase Cloud Ground Truth
+      // Step B: Upload any pending local offline queue items FIRST so cloud has latest records
       try {
+        await drainSyncQueue(currentUserId).catch(() => {});
+
+        // Step C: Query Supabase Cloud Ground Truth
         const cloudData = await fetchUserDataFromCloud(currentUserId);
         if (!active) return;
 
@@ -634,10 +680,13 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         // Step C: Supabase is the PRIMARY DATABASE: Clean cloud response received!
-        // Populate state directly from Cloud Ground Truth
+        // Populate state directly from Cloud Ground Truth (deduplicating people by ID)
         setTransactions(cloudData.transactions || []);
         setCreditDebtRecords(cloudData.creditDebtRecords || []);
-        setPeople(cloudData.people || []);
+        const uniqueCloudPeople = Array.from(
+          new Map((cloudData.people || []).map((p) => [p.id, p])).values()
+        );
+        setPeople(uniqueCloudPeople);
         setAccounts(cloudData.accounts && cloudData.accounts.length > 0 ? cloudData.accounts : INITIAL_ACCOUNTS);
         setBudgets(cloudData.budgets || []);
         setAccountTransfers(cloudData.accountTransfers || []);
@@ -667,8 +716,35 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           })
         );
 
+        // Populate local SQLite with fresh cloud records
+        if (cloudData.transactions) {
+          for (const tx of cloudData.transactions) {
+            saveLocalTransaction(tx, currentUserId, 'SYNCED').catch(() => {});
+          }
+        }
+        if (cloudData.creditDebtRecords) {
+          for (const rec of cloudData.creditDebtRecords) {
+            saveLocalKhataRecord(rec, currentUserId, 'SYNCED').catch(() => {});
+          }
+        }
+        if (cloudData.people) {
+          for (const p of cloudData.people) {
+            saveLocalPerson(p, currentUserId, 'SYNCED').catch(() => {});
+          }
+        }
+        if (cloudData.accounts) {
+          for (const a of cloudData.accounts) {
+            saveLocalAccount(a, currentUserId, 'SYNCED').catch(() => {});
+          }
+        }
+        if (cloudData.accountTransfers) {
+          for (const tr of cloudData.accountTransfers) {
+            saveLocalTransfer(tr, currentUserId, 'SYNCED').catch(() => {});
+          }
+        }
+
         // Drain offline sync queue specifically for this user
-        processSyncQueue(currentUserId).catch(() => {});
+        drainSyncQueue(currentUserId).catch(() => {});
 
         // Check & trigger automatic daily backup
         checkAndTriggerAutoBackup(currentUserId, {
@@ -924,7 +1000,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setReminderModalRecord(null);
   }, []);
 
-  // Transactions Actions
+  // Transactions Actions (Local-First: SQLite First, Sync Second)
   const addTransaction = useCallback(async (data: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>): Promise<Transaction> => {
     const numAmount = Number(data.amount);
     if (isNaN(numAmount) || numAmount <= 0) {
@@ -941,26 +1017,34 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...data,
       amount: numAmount,
       title: cleanTitle,
-      id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       transactionDate: data.transactionDate || now.toISOString().split('T')[0],
       transactionTime: data.transactionTime || defaultTime,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     };
 
-    if (user?.id) {
-      const res = await cloudSaveTransaction(user.id, newTx);
-      if (!res.success) {
-        logDbOperation('transactions', 'upsert', user.id, false, res.error);
-        if (res.error?.code === '42501') {
-          throw new Error(`Database Error [42501]: Permission denied on table 'transactions'. Run the SQL setup script in Supabase.`);
-        }
-        throw new Error(res.error?.message || 'Failed to save transaction to database');
-      }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+    // 1. SAVE TO LOCAL PERSISTENT SQLITE DATABASE FIRST
+    await saveLocalTransaction(newTx, user?.id || '', 'PENDING');
+
+    // 2. ENQUEUE FOR BACKGROUND SYNC (even if created before sign-in)
+    await enqueueSync({
+      userId: user?.id || '',
+      tableName: 'transactions',
+      recordId: newTx.id,
+      operation: 'UPSERT',
+      payload: newTx,
+    });
+
+    // 3. UPDATE REACT STATE IMMEDIATELY (0ms instant UI update)
+    setTransactions((prev) => [newTx, ...prev]);
+    setPendingSyncCount((prev) => prev + 1);
+
+    // 4. TRIGGER NON-BLOCKING BACKGROUND SYNC IF ONLINE
+    if (user?.id && isOnlineSync()) {
+      drainSyncQueue(user.id).catch((err) => console.log('[BackgroundSync] queue drain:', err));
     }
 
-    setTransactions((prev) => [newTx, ...prev]);
     return newTx;
   }, [user]);
 
@@ -974,27 +1058,39 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (updatedTx && user?.id) {
-      const res = await cloudSaveTransaction(user.id, updatedTx);
-      if (!res.success) {
-        logDbOperation('transactions', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update transaction in database');
+    if (updatedTx) {
+      await saveLocalTransaction(updatedTx, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'transactions',
+          recordId: updatedTx.id,
+          operation: 'UPSERT',
+          payload: updatedTx,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+      setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, ...updates } as Transaction) : prev));
     }
 
-    setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, ...updates } as Transaction) : prev));
     return updatedTx;
   }, [user]);
 
   const deleteTransaction = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    await deleteLocalTransaction(id);
     if (user?.id) {
-      const res = await cloudDeleteTransaction(user.id, id);
-      if (!res.success) {
-        logDbOperation('transactions', 'delete', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to delete transaction from database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'transactions',
+        recordId: id,
+        operation: 'DELETE',
+        payload: {},
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
     setTransactions((prev) => prev.filter((tx) => tx.id !== id));
     return { success: true };
@@ -1010,18 +1106,25 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (updatedTx && user?.id) {
-      const res = await cloudSaveTransaction(user.id, updatedTx);
-      if (!res.success) {
-        logDbOperation('transactions', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update attachments in database');
+    if (updatedTx) {
+      await saveLocalTransaction(updatedTx, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'transactions',
+          recordId: updatedTx.id,
+          operation: 'UPSERT',
+          payload: updatedTx,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+      setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, attachments: newAttachments } as Transaction) : prev));
     }
-    setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, attachments: newAttachments } as Transaction) : prev));
   }, [user]);
 
-  // Credit & Debt Actions
+  // Credit & Debt Actions (Local-First: SQLite First, Sync Second)
   const addCreditDebt = useCallback(async (data: Omit<CreditDebtRecord, 'id' | 'remainingAmount' | 'createdAt' | 'updatedAt'>): Promise<CreditDebtRecord> => {
     const numAmount = Number(data.originalAmount);
     if (isNaN(numAmount) || numAmount <= 0) {
@@ -1054,25 +1157,37 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const existing = people.find((p) => p.name.trim().toLowerCase() === counterpart.toLowerCase());
       if (existing) {
         resolvedPersonId = existing.id;
+      } else {
+        resolvedPersonId = `person-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
       }
     }
 
-    // If authenticated, persist person first if needed, then save Khata record
-    if (user?.id) {
-      if (!resolvedPersonId || !people.some((p) => p.id === resolvedPersonId)) {
-        const newPersonId = resolvedPersonId || `person-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-        const pRecord: Person = {
-          id: newPersonId,
+    // Auto-create local person if not in people state
+    if (counterpart) {
+      const cleanName = counterpart.toLowerCase();
+      const exists = people.some((p) => p.name.trim().toLowerCase() === cleanName);
+      if (!exists) {
+        const newP: Person = {
+          id: resolvedPersonId,
           name: counterpart,
           phone: data.counterpartPhone,
           email: data.counterpartEmail,
           createdAt: now.toISOString(),
         };
-        const pRes = await cloudSavePerson(user.id, pRecord);
-        if (pRes.success) {
-          resolvedPersonId = newPersonId;
-          setPeople((prev) => prev.some((p) => p.id === newPersonId) ? prev : [...prev, pRecord]);
-        }
+        await saveLocalPerson(newP, user?.id || '', 'PENDING');
+        await enqueueSync({
+          userId: user?.id || '',
+          tableName: 'khata_people',
+          recordId: newP.id,
+          operation: 'UPSERT',
+          payload: newP,
+        });
+        setPeople((prev) => {
+          const alreadyExists = prev.some(
+            (p) => p.id === newP.id || p.name.trim().toLowerCase() === cleanName
+          );
+          return alreadyExists ? prev : [...prev, newP];
+        });
       }
     }
 
@@ -1084,7 +1199,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       transactionDate: data.transactionDate || now.toISOString().split('T')[0],
       transactionTime: data.transactionTime || defaultTime,
       repayments: data.repayments || [],
-      id: `cd-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `cd-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       settledAmount: settled,
       remainingAmount: remaining,
       status,
@@ -1092,37 +1207,25 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updatedAt: now.toISOString(),
     };
 
-    if (user?.id) {
-      const res = await cloudSaveKhataRecord(user.id, newRecord);
-      if (!res.success) {
-        logDbOperation('khata_transactions', 'upsert', user.id, false, res.error);
-        if (res.error?.code === '42501') {
-          throw new Error(`Database Error [42501]: Permission denied on table 'khata_transactions'. Run the SQL setup script in Supabase.`);
-        }
-        throw new Error(res.error?.message || 'Failed to save Khata record to database');
-      }
-      setLastSyncedAt(new Date().toLocaleTimeString());
-    }
+    // 1. SAVE TO LOCAL PERSISTENT SQLITE DATABASE FIRST
+    await saveLocalKhataRecord(newRecord, user?.id || '', 'PENDING');
 
+    // 2. ENQUEUE FOR BACKGROUND SYNC (even if created before sign-in)
+    await enqueueSync({
+      userId: user?.id || '',
+      tableName: 'khata_transactions',
+      recordId: newRecord.id,
+      operation: 'UPSERT',
+      payload: newRecord,
+    });
+
+    // 3. UPDATE REACT STATE IMMEDIATELY (0ms instant UI update)
     setCreditDebtRecords((prev) => [newRecord, ...prev]);
+    setPendingSyncCount((prev) => prev + 1);
 
-    // Also auto-ensure person is tracked locally
-    if (counterpart) {
-      setPeople((prev) => {
-        const cleanName = counterpart.toLowerCase();
-        const exists = prev.some((p) => p.name.trim().toLowerCase() === cleanName);
-        if (!exists) {
-          const newP: Person = {
-            id: resolvedPersonId || `person-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-            name: counterpart,
-            phone: data.counterpartPhone,
-            email: data.counterpartEmail,
-            createdAt: now.toISOString(),
-          };
-          return [...prev, newP];
-        }
-        return prev;
-      });
+    // 4. TRIGGER NON-BLOCKING BACKGROUND SYNC IF ONLINE
+    if (user?.id && isOnlineSync()) {
+      drainSyncQueue(user.id).catch((err) => console.log('[BackgroundSync] queue drain:', err));
     }
 
     return newRecord;
@@ -1147,16 +1250,23 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (finalRec && user?.id) {
-      const res = await cloudSaveKhataRecord(user.id, finalRec);
-      if (!res.success) {
-        logDbOperation('khata_transactions', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update Khata record in database');
+    if (finalRec) {
+      await saveLocalKhataRecord(finalRec, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'khata_transactions',
+          recordId: finalRec.id,
+          operation: 'UPSERT',
+          payload: finalRec,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+      setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, ...updates } as CreditDebtRecord) : prev));
     }
 
-    setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, ...updates } as CreditDebtRecord) : prev));
     return finalRec;
   }, [user]);
 
@@ -1183,7 +1293,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const resolvedTime = paymentTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     const newRepayment: RepaymentRecord = {
-      id: `rep-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `rep-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       amount: numAmount,
       paymentDate: resolvedDate,
       paymentTime: resolvedTime,
@@ -1215,18 +1325,22 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updatedAt: now.toISOString(),
     };
 
-    if (user?.id) {
-      const res = await cloudSaveKhataRecord(user.id, finalRec);
-      if (!res.success) {
-        logDbOperation('khata_transactions', 'upsert', user.id, false, res.error);
-        if (res.error?.code === '42501') {
-          throw new Error(`Database Error [42501]: Permission denied on table 'khata_transactions'. Run the SQL setup script in Supabase.`);
-        }
-        throw new Error(res.error?.message || 'Failed to save payment settlement to database');
-      }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+    // 1. SAVE TO LOCAL PERSISTENT SQLITE DATABASE FIRST
+    await saveLocalKhataRecord(finalRec, user?.id || '', 'PENDING');
+
+    // 2. ENQUEUE FOR BACKGROUND SYNC (even if created before sign-in)
+    await enqueueSync({
+      userId: user?.id || '',
+      tableName: 'khata_transactions',
+      recordId: finalRec.id,
+      operation: 'UPSERT',
+      payload: finalRec,
+    });
+    if (user?.id && isOnlineSync()) {
+      drainSyncQueue(user.id).catch(() => {});
     }
 
+    // 3. UPDATE REACT STATE
     setCreditDebtRecords((prev) => prev.map((r) => (r.id === id ? finalRec : r)));
     return { success: true };
   }, [user, creditDebtRecords]);
@@ -1241,46 +1355,65 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (updatedRec && user?.id) {
-      const res = await cloudSaveKhataRecord(user.id, updatedRec);
-      if (!res.success) {
-        logDbOperation('khata_transactions', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update attachments in database');
+    if (updatedRec) {
+      await saveLocalKhataRecord(updatedRec, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'khata_transactions',
+          recordId: updatedRec.id,
+          operation: 'UPSERT',
+          payload: updatedRec,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+      setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, attachments: newAttachments } as CreditDebtRecord) : prev));
     }
-    setSelectedRecord((prev) => (prev && prev.id === id ? ({ ...prev, attachments: newAttachments } as CreditDebtRecord) : prev));
   }, [user]);
 
   const deleteCreditDebt = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    await deleteLocalKhataRecord(id);
     if (user?.id) {
-      const res = await cloudDeleteKhataRecord(user.id, id);
-      if (!res.success) {
-        logDbOperation('khata_transactions', 'delete', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to delete Khata record from database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'khata_transactions',
+        recordId: id,
+        operation: 'DELETE',
+        payload: {},
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
     setCreditDebtRecords((prev) => prev.filter((rec) => rec.id !== id));
     return { success: true };
   }, [user]);
 
-  // Multi-Account Actions
+  // Multi-Account Actions (Local-First: SQLite First, Sync Second)
   const addAccount = useCallback(async (data: Omit<Account, 'id' | 'currentBalance' | 'createdAt'>): Promise<Account> => {
     const newAcc: Account = {
       ...data,
-      id: `acc-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `acc-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       currentBalance: data.openingBalance || 0,
       createdAt: new Date().toISOString(),
     };
+
+    await saveLocalAccount(newAcc, user?.id || '', 'PENDING');
     if (user?.id) {
-      const res = await cloudSaveAccount(user.id, newAcc);
-      if (!res.success) {
-        logDbOperation('accounts', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to save account to database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'accounts',
+        recordId: newAcc.id,
+        operation: 'UPSERT',
+        payload: newAcc,
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
+
     setAccounts((prev) => [...prev, newAcc]);
     return newAcc;
   }, [user]);
@@ -1295,24 +1428,36 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (updatedAcc && user?.id) {
-      const res = await cloudSaveAccount(user.id, updatedAcc);
-      if (!res.success) {
-        logDbOperation('accounts', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update account in database');
+    if (updatedAcc) {
+      await saveLocalAccount(updatedAcc, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'accounts',
+          recordId: updatedAcc.id,
+          operation: 'UPSERT',
+          payload: updatedAcc,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
   }, [user]);
 
   const deleteAccount = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    await deleteLocalAccount(id);
     if (user?.id) {
-      const res = await cloudDeleteAccount(user.id, id);
-      if (!res.success) {
-        logDbOperation('accounts', 'delete', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to delete account from database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'accounts',
+        recordId: id,
+        operation: 'DELETE',
+        payload: {},
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
     setAccounts((prev) => prev.filter((a) => a.id !== id));
     return { success: true };
@@ -1328,7 +1473,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   ): Promise<AccountTransfer> => {
     const now = new Date();
     const newTransfer: AccountTransfer = {
-      id: `tr-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `tr-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       fromAccountId,
       toAccountId,
       amount,
@@ -1338,20 +1483,35 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: now.toISOString(),
     };
 
+    await saveLocalTransfer(newTransfer, user?.id || '', 'PENDING');
     if (user?.id) {
-      const res = await cloudSaveTransfer(user.id, newTransfer);
-      if (!res.success) {
-        logDbOperation('account_transfers', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to save account transfer to database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'account_transfers',
+        recordId: newTransfer.id,
+        operation: 'UPSERT',
+        payload: {
+          id: newTransfer.id,
+          user_id: user.id,
+          from_account_id: fromAccountId,
+          to_account_id: toAccountId,
+          amount,
+          transfer_date: newTransfer.date,
+          transfer_time: newTransfer.time,
+          notes,
+          created_at: newTransfer.createdAt,
+        },
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
 
     setAccountTransfers((prev) => [newTransfer, ...prev]);
     return newTransfer;
   }, [user]);
 
-  // Person Actions
+  // Person Actions (Local-First: SQLite First, Sync Second)
   const updatePerson = useCallback(async (id: string, updates: Partial<Person>): Promise<void> => {
     let updatedPerson: Person | undefined;
     setPeople((prev) =>
@@ -1362,13 +1522,20 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    if (updatedPerson && user?.id) {
-      const res = await cloudSavePerson(user.id, updatedPerson);
-      if (!res.success) {
-        logDbOperation('khata_people', 'upsert', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to update person in database');
+    if (updatedPerson) {
+      await saveLocalPerson(updatedPerson, user?.id || '', 'PENDING');
+      if (user?.id) {
+        await enqueueSync({
+          userId: user.id,
+          tableName: 'khata_people',
+          recordId: updatedPerson.id,
+          operation: 'UPSERT',
+          payload: updatedPerson,
+        });
+        if (isOnlineSync()) {
+          drainSyncQueue(user.id).catch(() => {});
+        }
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
   }, [user]);
 
@@ -1388,34 +1555,44 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const newPerson: Person = {
       ...data,
       name: cleanName,
-      id: `person-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: `person-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       createdAt: new Date().toISOString(),
     };
 
-    if (user?.id) {
-      const res = await cloudSavePerson(user.id, newPerson);
-      if (!res.success) {
-        logDbOperation('khata_people', 'upsert', user.id, false, res.error);
-        if (res.error?.code === '42501') {
-          throw new Error(`Database Error [42501]: Permission denied on table 'khata_people'. Run the SQL setup script in Supabase.`);
-        }
-        throw new Error(res.error?.message || 'Failed to save customer to database');
-      }
-      setLastSyncedAt(new Date().toLocaleTimeString());
+    await saveLocalPerson(newPerson, user?.id || '', 'PENDING');
+    await enqueueSync({
+      userId: user?.id || '',
+      tableName: 'khata_people',
+      recordId: newPerson.id,
+      operation: 'UPSERT',
+      payload: newPerson,
+    });
+    if (user?.id && isOnlineSync()) {
+      drainSyncQueue(user.id).catch(() => {});
     }
 
-    setPeople((prev) => [...prev, newPerson]);
+    setPeople((prev) => {
+      const alreadyExists = prev.some(
+        (p) => p.id === newPerson.id || p.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      return alreadyExists ? prev : [...prev, newPerson];
+    });
     return newPerson;
   }, [people, user, updatePerson]);
 
   const deletePerson = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    await deleteLocalPerson(id);
     if (user?.id) {
-      const res = await cloudDeletePerson(user.id, id);
-      if (!res.success) {
-        logDbOperation('khata_people', 'delete', user.id, false, res.error);
-        throw new Error(res.error?.message || 'Failed to delete customer from database');
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'khata_people',
+        recordId: id,
+        operation: 'DELETE',
+        payload: {},
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
-      setLastSyncedAt(new Date().toLocaleTimeString());
     }
     setPeople((prev) => prev.filter((p) => p.id !== id));
     return { success: true };
@@ -1898,9 +2075,10 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return createdCount;
   }, [recurringTransactions, addTransaction, updateRecurringTransaction]);
 
-  // Unified Quick Add
-  const quickAdd = useCallback(async (payload: QuickAddPayload): Promise<{ success: boolean; error?: string }> => {
+  // Unified Quick Add (Local-First: SQLite Instant Save)
+  const quickAdd = useCallback(async (payload: QuickAddPayload): Promise<{ success: boolean; isOffline?: boolean; error?: string }> => {
     try {
+      const isOffline = !isOnlineSync();
       if (payload.mode === 'income' || payload.mode === 'expense') {
         await addTransaction({
           title: payload.title,
@@ -1916,7 +2094,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           description: payload.description,
           attachments: payload.attachments,
         });
-        return { success: true };
+        return { success: true, isOffline };
       } else if (payload.mode === 'credit' || payload.mode === 'debt') {
         const createdRecord = await addCreditDebt({
           type: payload.mode,
@@ -1938,9 +2116,9 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTimeout(() => {
           openReminderModal(createdRecord);
         }, 250);
-        return { success: true };
+        return { success: true, isOffline };
       }
-      return { success: true };
+      return { success: true, isOffline };
     } catch (err: any) {
       console.error('[quickAdd Error]', err);
       return { success: false, error: err.message || 'Operation failed' };
@@ -1972,7 +2150,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       try {
         await storage.removeItem(`my_wallet_offline_cache_${user.id}`);
-        await clearSyncQueue();
+        await clearLocalDatabase(user.id);
       } catch (_) {}
     }
 
@@ -1996,6 +2174,10 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     setSyncState('syncing');
     try {
+      // 1. Drain local SQLite sync queue first
+      await drainSyncQueue(user.id);
+
+      // 2. Full synchronization
       const res = await syncAllDataToCloud(user.id, {
         openingBalance,
         accounts,
@@ -2174,6 +2356,72 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [user, triggerManualSync]
   );
 
+  // Restore from Excel (.xls) or CSV file content
+  const restoreFromSpreadsheetContent = useCallback(
+    async (content: string) => {
+      try {
+        const parsed = parseSpreadsheetBackup(content);
+        const totalFound = parsed.transactions.length + parsed.khataRecords.length;
+        if (totalFound === 0) {
+          return {
+            success: false,
+            restoredCount: 0,
+            error: 'No valid transactions or Khata records found in the selected Excel/CSV file.',
+          };
+        }
+
+        const existingTxIds = new Set(transactions.map((t) => t.id));
+        const existingKhataIds = new Set(creditDebtRecords.map((r) => r.id));
+        let restoredCount = 0;
+
+        for (const t of parsed.transactions) {
+          if (t.id && existingTxIds.has(t.id)) continue;
+          const txType = t.type === 'income' ? 'income' : 'expense';
+          const matchedCat = categories.find(
+            (c) =>
+              c.id === t.categoryId ||
+              c.name.trim().toLowerCase() === (t.categoryId || '').trim().toLowerCase()
+          );
+          await addTransaction({
+            title: t.title || 'Imported Transaction',
+            amount: Number(t.amount) || 0,
+            type: txType,
+            categoryId: matchedCat?.id || (txType === 'income' ? 'cat-inc-1' : 'cat-exp-1'),
+            accountId: accounts[0]?.id || 'acc-cash',
+            paymentMethod: t.paymentMethod || 'upi',
+            transactionDate: t.transactionDate || new Date().toISOString().split('T')[0],
+            transactionTime: t.transactionTime || '12:00',
+            description: t.description,
+          });
+          restoredCount++;
+        }
+
+        for (const k of parsed.khataRecords) {
+          if (k.id && existingKhataIds.has(k.id)) continue;
+          await addCreditDebt({
+            type: k.type === 'debt' ? 'debt' : 'credit',
+            counterpartName: k.counterpartName || 'Imported Contact',
+            counterpartPhone: k.counterpartPhone,
+            originalAmount: Number(k.originalAmount) || 0,
+            settledAmount: Number(k.settledAmount) || 0,
+            status: 'pending',
+            transactionDate: k.transactionDate || new Date().toISOString().split('T')[0],
+            transactionTime: k.transactionTime || '12:00',
+            dueDate: k.dueDate,
+            notes: k.notes,
+            repayments: [],
+          });
+          restoredCount++;
+        }
+
+        return { success: true, restoredCount };
+      } catch (err: any) {
+        return { success: false, restoredCount: 0, error: err.message || 'Failed to import file.' };
+      }
+    },
+    [transactions, creditDebtRecords, categories, accounts, addTransaction, addCreditDebt]
+  );
+
   // Manual Backup Now Action
   const triggerBackupNow = useCallback(async () => {
     const payload: CloudPayload = {
@@ -2286,6 +2534,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         exportAllDataJson,
         exportTransactionsCsv,
         restoreFromJsonBackup,
+        restoreFromSpreadsheetContent,
         triggerBackupNow,
         backupHistory,
         lastBackupTime,

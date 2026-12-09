@@ -37,7 +37,7 @@ import {
   KhataSortType,
 } from '../../types';
 import { useResponsive } from '../../lib/useResponsive';
-import { KhataDashboardCharts } from '../../components/rn/charts/KhataDashboardCharts';
+import { KhataAnalyticsDashboard } from '../../components/rn/analytics/KhataAnalyticsDashboard';
 import { SmartMessageModal } from '../../components/rn/SmartMessageModal';
 import { BulkReminderModal } from '../../components/rn/BulkReminderModal';
 import { MessageHistoryModal } from '../../components/rn/MessageHistoryModal';
@@ -46,8 +46,8 @@ import { PdfReportModal } from '../../components/rn/reports/PdfReportModal';
 interface KhataScreenProps {
   onLendMoney: () => void;
   onReceiveMoney: () => void;
-  onBorrowMoney: () => void;
-  onRepayMoney: () => void;
+  onBorrowMoney?: () => void;
+  onRepayMoney?: () => void;
   onAddPerson: () => void;
   onSelectPerson: (personSummary: PersonSummary) => void;
 }
@@ -55,8 +55,6 @@ interface KhataScreenProps {
 export const KhataScreen: React.FC<KhataScreenProps> = ({
   onLendMoney,
   onReceiveMoney,
-  onBorrowMoney,
-  onRepayMoney,
   onAddPerson,
   onSelectPerson,
 }) => {
@@ -64,6 +62,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
     personSummaries,
     khataSummary,
     creditDebtRecords,
+    people,
   } = useWallet();
 
   const { isNarrowMobile, isTablet, isDesktop } = useResponsive();
@@ -282,78 +281,40 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
           </View>
         </View>
 
-        {/* 2. Primary Action Buttons (2-Column Grid Below Summary Cards) */}
-        <View style={styles.primaryActionGrid}>
-          {/* Row 1: Give (Lend) & Receive Money */}
-          <View style={styles.primaryActionRow}>
+        {/* 2. Quick Actions (2 Switches: Give Money & Receive Money) */}
+        <View style={styles.quickActionsContainer}>
+          <View style={[styles.quickActionRow, isNarrowMobile && styles.quickActionRowNarrow]}>
             <TouchableOpacity
-              style={[styles.primaryActionBtn, styles.lendBtn]}
+              style={[styles.quickActionCard, styles.giveCard, isNarrowMobile && styles.quickActionCardNarrow]}
               onPress={onLendMoney}
-              activeOpacity={0.85}
+              activeOpacity={0.75}
             >
-              <View style={styles.primaryActionIconCircle}>
-                <ArrowUpRight size={17} color={colors.white} strokeWidth={2.5} />
+              <View style={[styles.quickActionIconCircle, styles.giveIconCircle]}>
+                <ArrowUpRight size={17} color="#0284c7" strokeWidth={2.4} />
               </View>
               <Text
-                style={styles.primaryActionBtnText}
+                style={[styles.quickActionCardText, isNarrowMobile && styles.quickActionCardTextNarrow]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
-                Give (Lend)
+                Give Money
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.primaryActionBtn, styles.receiveBtn]}
+              style={[styles.quickActionCard, styles.receiveCard, isNarrowMobile && styles.quickActionCardNarrow]}
               onPress={onReceiveMoney}
-              activeOpacity={0.85}
+              activeOpacity={0.75}
             >
-              <View style={styles.primaryActionIconCircle}>
-                <ArrowDownLeft size={17} color={colors.white} strokeWidth={2.5} />
+              <View style={[styles.quickActionIconCircle, styles.receiveIconCircle]}>
+                <ArrowDownLeft size={17} color="#059669" strokeWidth={2.4} />
               </View>
               <Text
-                style={styles.primaryActionBtnText}
+                style={[styles.quickActionCardText, isNarrowMobile && styles.quickActionCardTextNarrow]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
                 Receive Money
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Row 2: Borrow & Repay Money */}
-          <View style={styles.primaryActionRow}>
-            <TouchableOpacity
-              style={[styles.primaryActionBtn, styles.borrowBtn]}
-              onPress={onBorrowMoney}
-              activeOpacity={0.85}
-            >
-              <View style={styles.primaryActionIconCircle}>
-                <ArrowDownLeft size={17} color={colors.white} strokeWidth={2.5} />
-              </View>
-              <Text
-                style={styles.primaryActionBtnText}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                Borrow
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.primaryActionBtn, styles.repayBtn]}
-              onPress={onRepayMoney}
-              activeOpacity={0.85}
-            >
-              <View style={styles.primaryActionIconCircle}>
-                <ArrowUpRight size={17} color={colors.white} strokeWidth={2.5} />
-              </View>
-              <Text
-                style={styles.primaryActionBtnText}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                Repay Money
               </Text>
             </TouchableOpacity>
           </View>
@@ -398,9 +359,10 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* 3. 4 Dynamic Financial Charts */}
-        <KhataDashboardCharts
+        {/* 3. Comprehensive Khata Analytics & Visual Charts */}
+        <KhataAnalyticsDashboard
           creditDebtRecords={creditDebtRecords}
+          people={people}
           totalReceivable={totalReceivable}
           totalPayable={totalPayable}
         />
@@ -767,81 +729,71 @@ const styles = StyleSheet.create({
     maxWidth: 1100,
     gap: 16,
   },
-  actionGrid: {
-    gap: 10,
+  quickActionsContainer: {
+    width: '100%',
   },
-  primaryActionGrid: {
-    gap: 10,
-  },
-  primaryActionRow: {
+  quickActionRow: {
     flexDirection: 'row',
     gap: 10,
     alignItems: 'stretch',
   },
-  primaryActionBtn: {
+  quickActionRowNarrow: {
+    gap: 8,
+  },
+  quickActionCard: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 52,
-    paddingVertical: 13,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    gap: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  primaryActionIconCircle: {
-    width: 28,
-    height: 28,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1,
+    gap: 9,
+    shadowColor: colors.slate[900],
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  quickActionCardNarrow: {
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    gap: 7,
+  },
+  quickActionIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  primaryActionBtnText: {
-    color: colors.white,
+  quickActionCardText: {
+    flexShrink: 1,
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
+    color: colors.slate[800],
     letterSpacing: -0.2,
   },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
+  quickActionCardTextNarrow: {
+    fontSize: 12,
   },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 16,
-    gap: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
+  giveCard: {
+    backgroundColor: '#f0f9ff',
+    borderColor: '#bae6fd',
   },
-  lendBtn: {
-    backgroundColor: colors.receivable.solid,
+  giveIconCircle: {
+    backgroundColor: '#e0f2fe',
   },
-  receiveBtn: {
-    backgroundColor: colors.income.solid,
+  receiveCard: {
+    backgroundColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
   },
-  borrowBtn: {
-    backgroundColor: colors.payable.solid,
-  },
-  repayBtn: {
-    backgroundColor: '#7c3aed',
-  },
-  actionBtnText: {
-    color: colors.white,
-    fontSize: 13,
-    fontWeight: '800',
+  receiveIconCircle: {
+    backgroundColor: '#d1fae5',
   },
   utilRowWide: {
     flexDirection: 'row',
@@ -865,9 +817,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
   },
   utilBtnMobile: {
-    flexBasis: '48%',
+    flexBasis: '46%',
     flexGrow: 1,
-    minWidth: 140,
+    minWidth: 0,
   },
   addPersonBtn: {
     backgroundColor: colors.brand[50],
@@ -912,8 +864,9 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   summaryColMobile: {
-    flexBasis: '47%',
+    flexBasis: '46%',
     flexGrow: 1,
+    minWidth: 0,
     alignSelf: 'stretch',
   },
   summaryGridWide: {
@@ -968,11 +921,13 @@ const styles = StyleSheet.create({
   },
   searchSortRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   searchBox: {
     flex: 1,
+    minWidth: 180,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.slate[50],
@@ -984,6 +939,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 10,
     fontSize: 13,
     color: colors.slate[900],
@@ -996,6 +952,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 14,
     gap: 6,
+    flexShrink: 0,
   },
   sortToggleText: {
     fontSize: 11,
@@ -1084,8 +1041,10 @@ const styles = StyleSheet.create({
   },
   resultsInfoRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
     paddingTop: 4,
     borderTopWidth: 1,
     borderTopColor: colors.slate[100],

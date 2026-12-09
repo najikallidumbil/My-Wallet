@@ -156,7 +156,7 @@ export async function fetchUserDataFromCloud(userId: string): Promise<CloudFetch
       client.from('khata_people').select('*').eq('user_id', userId),
       client.from('khata_transactions').select('*').eq('user_id', userId),
       client.from('transactions').select('*').eq('user_id', userId),
-      client.from('message_history').select('*').eq('user_id', userId).catch(() => ({ data: [] })),
+      Promise.resolve(client.from('message_history').select('*').eq('user_id', userId)).catch(() => ({ data: [] })),
     ]);
 
     if (transactionsRes.error) {

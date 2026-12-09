@@ -663,7 +663,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
                   activeOpacity={0.8}
                 >
                   <Download size={16} color={colors.white} strokeWidth={2.2} />
-                  <Text style={styles.primaryDownloadBtnText}>Download PDF</Text>
+                  <Text style={styles.primaryDownloadBtnText} numberOfLines={1} adjustsFontSizeToFit>Download PDF</Text>
                 </TouchableOpacity>
 
                 {/* 2. Share PDF */}
@@ -673,7 +673,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
                   activeOpacity={0.8}
                 >
                   <Share2 size={16} color={colors.slate[700]} strokeWidth={2} />
-                  <Text style={styles.secondaryActionBtnText}>Share</Text>
+                  <Text style={styles.secondaryActionBtnText} numberOfLines={1}>Share</Text>
                 </TouchableOpacity>
 
                 {/* 3. Print / View Spooler */}
@@ -683,7 +683,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
                   activeOpacity={0.8}
                 >
                   <Printer size={16} color={colors.slate[700]} strokeWidth={2} />
-                  <Text style={styles.secondaryActionBtnText}>Print</Text>
+                  <Text style={styles.secondaryActionBtnText} numberOfLines={1}>Print</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1010,16 +1010,19 @@ const styles = StyleSheet.create({
   },
   actionButtonsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   primaryDownloadBtn: {
     flex: 2,
+    minWidth: 140,
     height: 44,
     backgroundColor: colors.brand[600],
     borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 12,
     gap: 8,
   },
   primaryDownloadBtnText: {
@@ -1029,6 +1032,7 @@ const styles = StyleSheet.create({
   },
   secondaryActionBtn: {
     flex: 1,
+    minWidth: 78,
     height: 44,
     backgroundColor: colors.slate[100],
     borderRadius: 10,
@@ -1037,6 +1041,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 10,
     gap: 6,
   },
   secondaryActionBtnText: {

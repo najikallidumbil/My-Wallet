@@ -169,8 +169,8 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
               <View style={styles.iconCircle}>
                 <Cloud size={20} color={colors.brand[600]} />
               </View>
-              <View>
-                <Text style={styles.title}>Supabase Connection</Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.title} numberOfLines={1}>Supabase Connection</Text>
                 <Text style={styles.subtitle}>
                   Cloud database & multi-user authentication
                 </Text>
@@ -181,7 +181,12 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scrollContent}
+            contentContainerStyle={{ paddingBottom: 12 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {/* Live Connection Status Pill */}
             <View style={styles.statusBanner}>
               <View style={styles.statusLeft}>
@@ -397,6 +402,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
   },
   iconCircle: {
     width: 40,
@@ -405,6 +413,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brand[50],
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   title: {
     fontSize: 17,
@@ -418,14 +427,19 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     padding: 6,
+    borderRadius: 8,
+    backgroundColor: colors.slate[100],
+    flexShrink: 0,
   },
   scrollContent: {
-    maxHeight: 460,
+    flexShrink: 1,
   },
   statusBanner: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     backgroundColor: colors.slate[50],
     borderWidth: 1,
     borderColor: colors.slate[200],
@@ -438,6 +452,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   statusDot: {
     width: 8,
@@ -457,6 +473,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.slate[700],
+    flexShrink: 1,
   },
   latencyText: {
     fontSize: 11,
@@ -581,11 +598,13 @@ const styles = StyleSheet.create({
   },
   btnRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 6,
   },
   testBtn: {
     flex: 1,
+    minWidth: 130,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -594,6 +613,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brand[200],
     borderRadius: 14,
     paddingVertical: 12,
+    paddingHorizontal: 10,
     gap: 6,
   },
   testBtnText: {
@@ -603,12 +623,14 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     flex: 1.3,
+    minWidth: 140,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.brand[600],
     borderRadius: 14,
     paddingVertical: 12,
+    paddingHorizontal: 10,
     gap: 6,
   },
   saveBtnText: {

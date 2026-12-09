@@ -3,7 +3,7 @@
  * Provides high-precision financial analytics, grouping, MoM calculations, and category breakdowns.
  */
 
-import { Transaction, Category } from '../types';
+import { Transaction, Category, CreditDebtRecord, Person } from '../types';
 
 export type AnalyticsDateFilterType =
   | 'today'
@@ -12,6 +12,7 @@ export type AnalyticsDateFilterType =
   | 'last_month'
   | 'last_3_months'
   | 'last_6_months'
+  | 'last_12_months'
   | 'this_year'
   | 'custom';
 
@@ -100,6 +101,16 @@ export function getAnalyticsDateRange(
         startDate: toYMD(start),
         endDate: toYMD(end),
         label: 'Last 6 Months',
+      };
+    }
+
+    case 'last_12_months': {
+      const start = new Date(year, month - 11, 1);
+      const end = new Date(year, month + 1, 0);
+      return {
+        startDate: toYMD(start),
+        endDate: toYMD(end),
+        label: 'Last 12 Months',
       };
     }
 
@@ -815,4 +826,570 @@ export function calculateBalanceGrowth(
           cumulativeSavings: 0,
         },
       ];
+}
+
+// ============================================================================
+// KHATA ANALYTICS ENGINE & HELPERS
+// ============================================================================
+
+/**
+ * Filter Khata credit/debt records by date range [startDate, endDate].
+ */
+export function filterCreditDebtByDate(
+  records: CreditDebtRecord[],
+  startDate: string,
+  endDate: string
+): CreditDebtRecord[] {
+  return records.filter((r) => {
+    const d = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
+    return d >= startDate && d <= endDate;
+  });
+}
+
+export interface KhataPersonBreakdownItem {
+  id: string;
+  name: string;
+  phone?: string;
+  amount: number;
+  percentage: number;
+  recordsCount: number;
+  lastDate?: string;
+}
+
+export interface KhataOverdueItem {
+  id: string;
+  counterpartName: string;
+  type: 'credit' | 'debt';
+  amount: number;
+  dueDate: string;
+  daysPastDue: number;
+}
+
+export interface KhataAnalyticsData {
+  totalLent: number;
+  totalReceived: number;
+  pendingReceivable: number;
+  recoveryRate: number; // 0 - 100%
+  totalBorrowed: number;
+  totalRepaid: number;
+  pendingPayable: number;
+  repaymentRate: number; // 0 - 100%
+  totalOutstanding: number;
+  netPosition: number; // positive = net receivable (asset), negative = net payable (liability)
+  totalSettledVolume: number;
+  settlementRate: number; // 0 - 100%
+  overdueCount: number;
+  overdueReceivable: number;
+  overduePayable: number;
+  totalOverdue: number;
+  overdueItems: KhataOverdueItem[];
+  topReceivables: KhataPersonBreakdownItem[];
+  topPayables: KhataPersonBreakdownItem[];
+}
+
+/**
+ * Calculates comprehensive Khata analytics across a selected date range.
+ */
+export function calculateKhataAnalytics(
+  allRecords: CreditDebtRecord[],
+  people?: Person[],
+  startDate?: string,
+  endDate?: string
+): KhataAnalyticsData {
+  const filtered = startDate && endDate
+    ? filterCreditDebtByDate(allRecords, startDate, endDate)
+    : allRecords;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const today = new Date(todayStr);
+
+  let totalLent = 0;
+  let totalReceived = 0;
+  let totalBorrowed = 0;
+  let totalRepaid = 0;
+
+  let overdueReceivable = 0;
+  let overduePayable = 0;
+  let overdueCount = 0;
+  const overdueItems: KhataOverdueItem[] = [];
+
+  const receivablePersonMap = new Map<string, { name: string; phone?: string; amount: number; count: number; lastDate?: string }>();
+  const payablePersonMap = new Map<string, { name: string; phone?: string; amount: number; count: number; lastDate?: string }>();
+
+  for (const r of filtered) {
+    const settled = r.settledAmount || 0;
+    const remaining = Math.max(0, r.originalAmount - settled);
+    const personKey = r.personId || r.counterpartName;
+    const matchedPerson = people && r.personId ? people.find((p) => p.id === r.personId) : undefined;
+    const pName = r.counterpartName || matchedPerson?.name || 'Unknown Contact';
+    const pPhone = r.counterpartPhone || matchedPerson?.phone;
+    const txDate = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
+
+    if (r.type === 'credit') {
+      totalLent += r.originalAmount;
+      totalReceived += settled;
+
+      if (remaining > 0) {
+        const existing = receivablePersonMap.get(personKey) || { name: pName, phone: pPhone, amount: 0, count: 0, lastDate: txDate };
+        existing.amount += remaining;
+        existing.count += 1;
+        if (txDate > (existing.lastDate || '')) existing.lastDate = txDate;
+        receivablePersonMap.set(personKey, existing);
+      }
+    } else {
+      totalBorrowed += r.originalAmount;
+      totalRepaid += settled;
+
+      if (remaining > 0) {
+        const existing = payablePersonMap.get(personKey) || { name: pName, phone: pPhone, amount: 0, count: 0, lastDate: txDate };
+        existing.amount += remaining;
+        existing.count += 1;
+        if (txDate > (existing.lastDate || '')) existing.lastDate = txDate;
+        payablePersonMap.set(personKey, existing);
+      }
+    }
+
+    // Check overdue
+    if (remaining > 0 && r.dueDate && r.dueDate < todayStr && r.status !== 'settled') {
+      overdueCount++;
+      const daysPast = Math.max(1, Math.round((today.getTime() - new Date(r.dueDate).getTime()) / (1000 * 60 * 60 * 24)));
+      if (r.type === 'credit') overdueReceivable += remaining;
+      else overduePayable += remaining;
+
+      overdueItems.push({
+        id: r.id,
+        counterpartName: pName,
+        type: r.type,
+        amount: remaining,
+        dueDate: r.dueDate,
+        daysPastDue: daysPast,
+      });
+    }
+  }
+
+  const pendingReceivable = Math.max(0, totalLent - totalReceived);
+  const pendingPayable = Math.max(0, totalBorrowed - totalRepaid);
+  const totalOutstanding = pendingReceivable + pendingPayable;
+  const netPosition = pendingReceivable - pendingPayable;
+
+  const recoveryRate = totalLent > 0 ? Math.round((totalReceived / totalLent) * 100) : 0;
+  const repaymentRate = totalBorrowed > 0 ? Math.round((totalRepaid / totalBorrowed) * 100) : 0;
+
+  const totalSettledVolume = totalReceived + totalRepaid;
+  const totalVolume = totalLent + totalBorrowed;
+  const settlementRate = totalVolume > 0 ? Math.round((totalSettledVolume / totalVolume) * 100) : 0;
+
+  // Build top 5 receivables
+  const topReceivables: KhataPersonBreakdownItem[] = [];
+  receivablePersonMap.forEach((val, id) => {
+    topReceivables.push({
+      id,
+      name: val.name,
+      phone: val.phone,
+      amount: val.amount,
+      percentage: pendingReceivable > 0 ? Math.round((val.amount / pendingReceivable) * 100) : 0,
+      recordsCount: val.count,
+      lastDate: val.lastDate,
+    });
+  });
+  topReceivables.sort((a, b) => b.amount - a.amount);
+
+  // Build top 5 payables
+  const topPayables: KhataPersonBreakdownItem[] = [];
+  payablePersonMap.forEach((val, id) => {
+    topPayables.push({
+      id,
+      name: val.name,
+      phone: val.phone,
+      amount: val.amount,
+      percentage: pendingPayable > 0 ? Math.round((val.amount / pendingPayable) * 100) : 0,
+      recordsCount: val.count,
+      lastDate: val.lastDate,
+    });
+  });
+  topPayables.sort((a, b) => b.amount - a.amount);
+
+  overdueItems.sort((a, b) => b.daysPastDue - a.daysPastDue);
+
+  return {
+    totalLent,
+    totalReceived,
+    pendingReceivable,
+    recoveryRate,
+    totalBorrowed,
+    totalRepaid,
+    pendingPayable,
+    repaymentRate,
+    totalOutstanding,
+    netPosition,
+    totalSettledVolume,
+    settlementRate,
+    overdueCount,
+    overdueReceivable,
+    overduePayable,
+    totalOverdue: overdueReceivable + overduePayable,
+    overdueItems,
+    topReceivables: topReceivables.slice(0, 5),
+    topPayables: topPayables.slice(0, 5),
+  };
+}
+
+export interface KhataMonthlyTrendItem {
+  monthKey: string;
+  label: string;
+  creditLent: number;
+  creditReceived: number;
+  debtBorrowed: number;
+  debtRepaid: number;
+  netCredit: number; // Lent - Received
+  netDebt: number; // Borrowed - Repaid
+}
+
+/**
+ * Computes monthly Khata trends for the last 6 or 12 calendar months.
+ */
+export function calculateKhataMonthlyTrends(
+  records: CreditDebtRecord[],
+  monthsCount: 6 | 12
+): KhataMonthlyTrendItem[] {
+  const now = new Date();
+  const currentYr = now.getFullYear();
+  const currentMo = now.getMonth();
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  const items: KhataMonthlyTrendItem[] = [];
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(currentYr, currentMo - i, 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth();
+    const monthKey = `${yr}-${pad(mo + 1)}`;
+    const label = d.toLocaleDateString('en-IN', { month: 'short' });
+
+    let creditLent = 0;
+    let creditReceived = 0;
+    let debtBorrowed = 0;
+    let debtRepaid = 0;
+
+    for (const r of records) {
+      const txDate = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
+      if (txDate.startsWith(monthKey)) {
+        if (r.type === 'credit') {
+          creditLent += r.originalAmount;
+          creditReceived += r.settledAmount || 0;
+        } else {
+          debtBorrowed += r.originalAmount;
+          debtRepaid += r.settledAmount || 0;
+        }
+      }
+    }
+
+    items.push({
+      monthKey,
+      label,
+      creditLent,
+      creditReceived,
+      debtBorrowed,
+      debtRepaid,
+      netCredit: creditLent - creditReceived,
+      netDebt: debtBorrowed - debtRepaid,
+    });
+  }
+
+  return items;
+}
+
+export interface KhataBalanceTrendPoint {
+  label: string;
+  fullDate: string;
+  receivable: number;
+  payable: number;
+  netBalance: number;
+}
+
+/**
+ * Computes chronological balance trajectory points for Khata.
+ */
+export function calculateKhataBalanceTrend(
+  records: CreditDebtRecord[],
+  startDate: string,
+  endDate: string
+): KhataBalanceTrendPoint[] {
+  const sorted = [...records].sort((a, b) => {
+    const dateA = a.transactionDate || (a.createdAt ? a.createdAt.slice(0, 10) : '');
+    const dateB = b.transactionDate || (b.createdAt ? b.createdAt.slice(0, 10) : '');
+    return dateA.localeCompare(dateB);
+  });
+
+  if (sorted.length === 0) {
+    return [
+      { label: 'Start', fullDate: startDate, receivable: 0, payable: 0, netBalance: 0 },
+      { label: 'Now', fullDate: endDate, receivable: 0, payable: 0, netBalance: 0 },
+    ];
+  }
+
+  const inRange = filterCreditDebtByDate(sorted, startDate, endDate);
+  const targetRecords = inRange.length > 0 ? inRange : sorted;
+
+  const points: KhataBalanceTrendPoint[] = [];
+  let runningRec = 0;
+  let runningPay = 0;
+
+  const step = Math.max(1, Math.floor(targetRecords.length / 8));
+  for (let i = 0; i < targetRecords.length; i += step) {
+    const r = targetRecords[i];
+    const rem = Math.max(0, r.originalAmount - (r.settledAmount || 0));
+    if (r.type === 'credit') runningRec += rem;
+    else runningPay += rem;
+
+    const d = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
+    points.push({
+      label: d.slice(5),
+      fullDate: d,
+      receivable: runningRec,
+      payable: runningPay,
+      netBalance: runningRec - runningPay,
+    });
+  }
+
+  // Include final overall point
+  let finalRec = 0;
+  let finalPay = 0;
+  for (const r of sorted) {
+    const rem = Math.max(0, r.originalAmount - (r.settledAmount || 0));
+    if (r.type === 'credit') finalRec += rem;
+    else finalPay += rem;
+  }
+  points.push({
+    label: 'Current',
+    fullDate: endDate,
+    receivable: finalRec,
+    payable: finalPay,
+    netBalance: finalRec - finalPay,
+  });
+
+  return points;
+}
+
+// ============================================================================
+// FINANCE SAVINGS & CASH FLOW TREND HELPERS
+// ============================================================================
+
+export interface SavingsTrendPoint {
+  label: string;
+  fullDate: string;
+  income: number;
+  expense: number;
+  savings: number; // Income - Expense
+  isDeficit: boolean;
+  savingsRate: number; // 0 - 100%
+}
+
+/**
+ * Calculates savings trend (Income minus Expense) over a date range.
+ */
+export function calculateSavingsTrend(
+  transactions: Transaction[],
+  startDate: string,
+  endDate: string,
+  grouping: 'daily' | 'weekly' | 'monthly' = 'daily'
+): SavingsTrendPoint[] {
+  const curvePoints = calculateCurveData(transactions, startDate, endDate, grouping);
+  return curvePoints.map((p) => {
+    const savings = p.income - p.expense;
+    const savingsRate = p.income > 0 ? Math.max(0, Math.min(100, Math.round((savings / p.income) * 100))) : 0;
+    return {
+      label: p.label,
+      fullDate: p.fullDate,
+      income: p.income,
+      expense: p.expense,
+      savings,
+      isDeficit: savings < 0,
+      savingsRate,
+    };
+  });
+}
+
+export interface CashFlowTrendPoint {
+  label: string;
+  fullDate: string;
+  inflow: number;
+  outflow: number;
+  netFlow: number;
+  runningBalance: number;
+}
+
+/**
+ * Calculates continuous daily cash flow and running cash balance.
+ */
+export function calculateDailyCashFlow(
+  transactions: Transaction[],
+  currentCashBalance: number,
+  startDate: string,
+  endDate: string
+): CashFlowTrendPoint[] {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const toYMD = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  const sorted = [...transactions].sort((a, b) => a.transactionDate.localeCompare(b.transactionDate));
+  const inRange = filterTransactionsByDate(sorted, startDate, endDate);
+
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  const totalDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+  const step = totalDays > 31 ? Math.ceil(totalDays / 31) : 1;
+
+  const points: CashFlowTrendPoint[] = [];
+  const curr = new Date(start);
+
+  while (curr <= end) {
+    const curStr = toYMD(curr);
+    const label = curr.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+    const dayTxs = inRange.filter((t) => t.transactionDate === curStr);
+    let inflow = 0;
+    let outflow = 0;
+    for (const t of dayTxs) {
+      if (t.type === 'income') inflow += t.amount;
+      else if (t.type === 'expense') outflow += t.amount;
+    }
+
+    // Balance at end of this day
+    const postDateTxs = sorted.filter((t) => t.transactionDate > curStr);
+    const postNet = postDateTxs.reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+    const bal = currentCashBalance - postNet;
+
+    points.push({
+      label,
+      fullDate: curStr,
+      inflow,
+      outflow,
+      netFlow: inflow - outflow,
+      runningBalance: Math.max(0, bal),
+    });
+
+    curr.setDate(curr.getDate() + step);
+  }
+
+  return points.length > 0
+    ? points
+    : [{ label: 'Today', fullDate: startDate, inflow: 0, outflow: 0, netFlow: 0, runningBalance: currentCashBalance }];
+}
+
+// ============================================================================
+// OVERVIEW COMBINED NET WORTH & COMBINED PERFORMANCE HELPERS
+// ============================================================================
+
+export interface NetWorthTrendPoint {
+  monthKey: string;
+  label: string;
+  cashBalance: number;
+  receivable: number;
+  payable: number;
+  netWorth: number; // Cash + Receivable - Payable
+}
+
+/**
+ * Calculates historical combined Net Worth trajectory (Finance Cash + Khata Position).
+ */
+export function calculateNetWorthTrend(
+  transactions: Transaction[],
+  creditDebtRecords: CreditDebtRecord[],
+  currentCashBalance: number,
+  monthsCount: 6 | 12 = 6
+): NetWorthTrendPoint[] {
+  const now = new Date();
+  const currentYr = now.getFullYear();
+  const currentMo = now.getMonth();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const toYMD = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  const points: NetWorthTrendPoint[] = [];
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(currentYr, currentMo - i, 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth();
+    const monthEnd = new Date(yr, mo + 1, 0);
+    const monthEndStr = toYMD(monthEnd);
+    const label = d.toLocaleDateString('en-IN', { month: 'short' });
+    const monthKey = `${yr}-${pad(mo + 1)}`;
+
+    // Cash up to this month
+    const postDateTxs = transactions.filter((t) => t.transactionDate > monthEndStr);
+    const postNet = postDateTxs.reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+    const cash = Math.max(0, currentCashBalance - postNet);
+
+    // Khata records created on or before this month
+    let rec = 0;
+    let pay = 0;
+    for (const r of creditDebtRecords) {
+      const txDate = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
+      if (txDate <= monthEndStr) {
+        const rem = Math.max(0, r.originalAmount - (r.settledAmount || 0));
+        if (r.type === 'credit') rec += rem;
+        else pay += rem;
+      }
+    }
+
+    const netWorth = cash + rec - pay;
+
+    points.push({
+      monthKey,
+      label,
+      cashBalance: cash,
+      receivable: rec,
+      payable: pay,
+      netWorth,
+    });
+  }
+
+  return points;
+}
+
+export interface FinancialPositionRatios {
+  cashBalance: number;
+  totalReceivable: number;
+  totalPayable: number;
+  totalAssets: number; // cash + receivable
+  totalLiabilities: number; // payable
+  netWorth: number;
+  cashSharePct: number;
+  receivableSharePct: number;
+  payableSharePct: number;
+  liquidityRatio: number; // Cash / Payable
+}
+
+/**
+ * Calculates asset allocation and liquidity ratios between Cash, Receivable, and Payable.
+ */
+export function calculateFinancialPositionRatios(
+  cashBalance: number,
+  totalReceivable: number,
+  totalPayable: number
+): FinancialPositionRatios {
+  const safeCash = Math.max(0, cashBalance);
+  const totalBar = safeCash + totalReceivable + totalPayable || 1;
+
+  const cashSharePct = Math.round((safeCash / totalBar) * 100);
+  const receivableSharePct = Math.round((totalReceivable / totalBar) * 100);
+  const payableSharePct = Math.max(0, 100 - cashSharePct - receivableSharePct);
+
+  const totalAssets = safeCash + totalReceivable;
+  const totalLiabilities = totalPayable;
+  const netWorth = safeCash + totalReceivable - totalPayable;
+  const liquidityRatio = totalPayable > 0 ? Math.round((safeCash / totalPayable) * 100) / 100 : 999;
+
+  return {
+    cashBalance,
+    totalReceivable,
+    totalPayable,
+    totalAssets,
+    totalLiabilities,
+    netWorth,
+    cashSharePct,
+    receivableSharePct,
+    payableSharePct,
+    liquidityRatio,
+  };
 }

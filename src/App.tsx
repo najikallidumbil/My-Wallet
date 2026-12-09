@@ -9,7 +9,6 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { AppLockScreen } from './components/security/AppLockScreen';
 import { colors } from './theme/colors';
 import { Header } from './components/rn/Header';
-import { ModeSwitcher } from './components/rn/ModeSwitcher';
 import { FloatingAddButton } from './components/rn/FloatingAddButton';
 import { FinanceScreen } from './views/rn/FinanceScreen';
 import { KhataScreen } from './views/rn/KhataScreen';
@@ -116,16 +115,7 @@ const MainScreen: React.FC = () => {
         {/* Content Pane */}
         <View style={styles.rightPane}>
           {/* Top Header */}
-          <Header
-            currentMode={currentMode}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
-
-          {/* 3-Mode Primary Switcher (Rendered on Mobile, or as top breadcrumb on Desktop) */}
-          <ModeSwitcher
-            currentMode={currentMode}
-            onSelectMode={(mode) => setCurrentMode(mode)}
-          />
+          <Header currentMode={currentMode} />
 
           {/* Main View for Active Mode: Keep tabs alive with display: none for instant 0ms switching */}
           <View style={styles.content}>

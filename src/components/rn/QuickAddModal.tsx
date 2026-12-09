@@ -338,8 +338,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         });
 
         if (res && !res.success) {
-          Alert.alert('Database Save Error', res.error || 'Failed to save transaction to database.');
+          Alert.alert('Save Error', res.error || 'Failed to save transaction.');
           return;
+        }
+
+        if (res && res.isOffline) {
+          Alert.alert('Saved Offline', 'Saved Offline – Will Sync Automatically');
         }
       } else {
         // Credit or Debt (Khata)
@@ -389,8 +393,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         });
 
         if (res && !res.success) {
-          Alert.alert('Database Save Error', res.error || 'Failed to save Khata record to database.');
+          Alert.alert('Save Error', res.error || 'Failed to save Khata record.');
           return;
+        }
+
+        if (res && res.isOffline) {
+          Alert.alert('Saved Offline', 'Saved Offline – Will Sync Automatically');
         }
       }
 
@@ -398,8 +406,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     } catch (err: any) {
       console.error('[QuickAdd Submit Error]', err);
       Alert.alert(
-        'Database Save Failed',
-        err.message || 'Could not save record to database. Please check Supabase setup and try again.'
+        'Save Notice',
+        err.message || 'Could not complete save operation.'
       );
     } finally {
       setIsSubmitting(false);

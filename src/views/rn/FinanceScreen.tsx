@@ -31,8 +31,7 @@ import { MetricCard } from '../../components/rn/MetricCard';
 import { CategoryIcon } from '../../components/rn/CategoryIcon';
 import { Transaction } from '../../types';
 import { useResponsive } from '../../lib/useResponsive';
-import { IncomeExpenseBarChart } from '../../components/rn/charts/IncomeExpenseBarChart';
-import { CashFlowLineChart } from '../../components/rn/charts/CashFlowLineChart';
+import { FinanceAnalyticsSection } from '../../components/rn/analytics/FinanceAnalyticsSection';
 import { BudgetModal } from '../../components/rn/BudgetModal';
 import { PdfReportModal } from '../../components/rn/reports/PdfReportModal';
 
@@ -334,15 +333,12 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
           </View>
         )}
 
-        {/* 5. Responsive Charts */}
-        <View style={isWide ? styles.chartGrid2Col : styles.stackCol}>
-          <View style={styles.gridCol}>
-            <IncomeExpenseBarChart transactions={transactions} />
-          </View>
-          <View style={styles.gridCol}>
-            <CashFlowLineChart transactions={transactions} initialBalance={availableCashBalance} />
-          </View>
-        </View>
+        {/* 5. Comprehensive Financial Graphs & Analytics */}
+        <FinanceAnalyticsSection
+          transactions={transactions}
+          categories={categories}
+          availableCashBalance={availableCashBalance}
+        />
 
         {/* 6. Filter & Search Bar */}
         <View style={styles.filterSection}>
@@ -832,6 +828,7 @@ const styles = StyleSheet.create({
   },
   searchRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
   },
@@ -848,6 +845,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 2,
+    flexShrink: 0,
   },
   pdfExportText: {
     fontSize: 12,
@@ -856,6 +854,7 @@ const styles = StyleSheet.create({
   },
   searchBox: {
     flex: 1,
+    minWidth: 160,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.white,
@@ -867,6 +866,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 10,
     fontSize: 13,
     color: colors.slate[900],

@@ -16,15 +16,20 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   UserCheck,
+  UserPlus,
+  User,
+  Phone,
+  Info,
 } from 'lucide-react-native';
 import { useWallet } from '../../context/WalletContext';
 import { colors } from '../../theme/colors';
 import { formatRupees } from '../../lib/currency';
 import { DateTimePickerField } from './DateTimePickerField';
+import { Person } from '../../types';
 
 interface KhataSettleModalProps {
   visible: boolean;
-  mode: 'receive' | 'repay'; // 'receive' = payment received on credit; 'repay' = debt paid back
+  mode: 'receive' | 'repay'; // 'receive' = smart receive money; 'repay' = debt paid back
   initialPersonId?: string;
   onClose: () => void;
 }
@@ -39,10 +44,14 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
     people,
     creditDebtRecords,
     settleCreditDebt,
+    addCreditDebt,
+    addPerson,
   } = useWallet();
 
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
-  const [selectedRecordId, setSelectedRecordId] = useState<string>('');
+  const [isAddingNewPerson, setIsAddingNewPerson] = useState(false);
+  const [personName, setPersonName] = useState('');
+  const [personPhone, setPersonPhone] = useState('');
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -61,29 +70,64 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
   const [date, setDate] = useState(initialDateTime.date);
   const [time, setTime] = useState(initialDateTime.time);
 
-  const targetType = mode === 'receive' ? 'credit' : 'debt';
+  const isReceive = mode === 'receive';
 
-  // Get people who have pending records of this type
-  const eligiblePeople = useMemo(() => {
-    return people
+  // Deduplicate people by ID to guarantee unique React keys
+  const uniquePeople = useMemo(() => {
+    const map = new Map<string, Person>();
+    for (const p of people) {
+      if (p?.id && !map.has(p.id)) {
+        map.set(p.id, p);
+      }
+    }
+    return Array.from(map.values());
+  }, [people]);
+
+  // Helper to get pending credit (receivable) and pending debt (payable) per person
+  const personBalancesMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        receivable: number;
+        payable: number;
+        pendingCreditRecords: typeof creditDebtRecords;
+        pendingDebtRecords: typeof creditDebtRecords;
+      }
+    >();
+
+    for (const p of uniquePeople) {
+      const pRecords = creditDebtRecords.filter(
+        (r) =>
+          (r.personId === p.id || r.counterpartName.trim().toLowerCase() === p.name.trim().toLowerCase()) &&
+          r.remainingAmount > 0
+      );
+      const pendingCreditRecords = pRecords.filter((r) => r.type === 'credit');
+      const pendingDebtRecords = pRecords.filter((r) => r.type === 'debt');
+      map.set(p.id, {
+        receivable: pendingCreditRecords.reduce((sum, r) => sum + r.remainingAmount, 0),
+        payable: pendingDebtRecords.reduce((sum, r) => sum + r.remainingAmount, 0),
+        pendingCreditRecords,
+        pendingDebtRecords,
+      });
+    }
+    return map;
+  }, [uniquePeople, creditDebtRecords]);
+
+  // Eligible people for 'repay' mode (those I owe money to)
+  const repayEligiblePeople = useMemo(() => {
+    return uniquePeople
       .map((p) => {
-        const pendingRecords = creditDebtRecords.filter(
-          (r) =>
-            (r.personId === p.id || r.counterpartName.toLowerCase() === p.name.toLowerCase()) &&
-            r.type === targetType &&
-            r.remainingAmount > 0
-        );
-        const totalPending = pendingRecords.reduce((sum, r) => sum + r.remainingAmount, 0);
+        const bal = personBalancesMap.get(p.id);
         return {
           person: p,
-          pendingRecords,
-          totalPending,
+          pendingRecords: bal?.pendingDebtRecords || [],
+          totalPending: bal?.payable || 0,
         };
       })
       .filter((item) => item.totalPending > 0);
-  }, [people, creditDebtRecords, targetType]);
+  }, [uniquePeople, personBalancesMap]);
 
-  // When modal opens or eligiblePeople changes, set default selected person
+  // Reset form when modal opens
   useEffect(() => {
     if (visible) {
       setAmount('');
@@ -92,50 +136,247 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
       setDate(current.date);
       setTime(current.time);
 
-      if (initialPersonId && eligiblePeople.some((e) => e.person.id === initialPersonId)) {
-        setSelectedPersonId(initialPersonId);
-      } else if (eligiblePeople.length > 0) {
-        setSelectedPersonId(eligiblePeople[0].person.id);
+      if (isReceive) {
+        if (initialPersonId && uniquePeople.some((p) => p.id === initialPersonId)) {
+          const matched = uniquePeople.find((p) => p.id === initialPersonId)!;
+          setSelectedPersonId(matched.id);
+          setIsAddingNewPerson(false);
+          setPersonName(matched.name);
+          setPersonPhone(matched.phone || '');
+        } else if (uniquePeople.length > 0) {
+          // Prefer selecting first person who owes money, else first person
+          const firstWithReceivable = uniquePeople.find(
+            (p) => (personBalancesMap.get(p.id)?.receivable || 0) > 0
+          );
+          const defaultPerson = firstWithReceivable || uniquePeople[0];
+          setSelectedPersonId(defaultPerson.id);
+          setIsAddingNewPerson(false);
+          setPersonName(defaultPerson.name);
+          setPersonPhone(defaultPerson.phone || '');
+        } else {
+          setSelectedPersonId('');
+          setIsAddingNewPerson(true);
+          setPersonName('');
+          setPersonPhone('');
+        }
       } else {
-        setSelectedPersonId('');
+        setIsAddingNewPerson(false);
+        if (initialPersonId && repayEligiblePeople.some((e) => e.person.id === initialPersonId)) {
+          setSelectedPersonId(initialPersonId);
+        } else if (repayEligiblePeople.length > 0) {
+          setSelectedPersonId(repayEligiblePeople[0].person.id);
+        } else {
+          setSelectedPersonId('');
+        }
       }
-      setSelectedRecordId('');
     }
-  }, [visible, initialPersonId, eligiblePeople]);
+  }, [visible, isReceive, initialPersonId, uniquePeople, repayEligiblePeople, personBalancesMap]);
 
-  const activePersonData = useMemo(() => {
-    return eligiblePeople.find((e) => e.person.id === selectedPersonId);
-  }, [eligiblePeople, selectedPersonId]);
+  const selectedPerson = useMemo(() => {
+    if (isAddingNewPerson || !selectedPersonId) return undefined;
+    return uniquePeople.find((p) => p.id === selectedPersonId);
+  }, [isAddingNewPerson, selectedPersonId, uniquePeople]);
+
+  const selectedPersonBalance = useMemo(() => {
+    if (!selectedPerson) return { receivable: 0, payable: 0, pendingCreditRecords: [], pendingDebtRecords: [] };
+    return (
+      personBalancesMap.get(selectedPerson.id) || {
+        receivable: 0,
+        payable: 0,
+        pendingCreditRecords: [],
+        pendingDebtRecords: [],
+      }
+    );
+  }, [selectedPerson, personBalancesMap]);
+
+  const activeRepayData = useMemo(() => {
+    return repayEligiblePeople.find((e) => e.person.id === selectedPersonId);
+  }, [repayEligiblePeople, selectedPersonId]);
+
+  const numericAmount = parseFloat(amount);
+  const hasValidAmount = !isNaN(numericAmount) && numericAmount > 0;
+
+  // Live preview calculation for Receive Money
+  const receivePreview = useMemo(() => {
+    if (!isReceive || !hasValidAmount) return null;
+
+    const targetName = isAddingNewPerson
+      ? personName.trim() || 'New Person'
+      : selectedPerson?.name || 'Selected Person';
+
+    const outstandingReceivable = selectedPersonBalance.receivable;
+    const toDeduct = Math.min(numericAmount, outstandingReceivable);
+    const remainingReceivableAfter = Math.max(0, outstandingReceivable - toDeduct);
+    const toBorrow = Math.max(0, numericAmount - outstandingReceivable);
+
+    return {
+      targetName,
+      outstandingReceivable,
+      toDeduct,
+      remainingReceivableAfter,
+      toBorrow,
+      newTotalPayable: selectedPersonBalance.payable + toBorrow,
+    };
+  }, [isReceive, hasValidAmount, numericAmount, isAddingNewPerson, personName, selectedPerson, selectedPersonBalance]);
+
+  const handleSelectExistingPerson = (p: Person) => {
+    setIsAddingNewPerson(false);
+    setSelectedPersonId(p.id);
+    setPersonName(p.name);
+    setPersonPhone(p.phone || '');
+  };
+
+  const handleTapAddNewPerson = () => {
+    setIsAddingNewPerson(true);
+    setSelectedPersonId('');
+    setPersonName('');
+    setPersonPhone('');
+  };
+
+  const handlePersonNameChange = (text: string) => {
+    setPersonName(text);
+    const trimmed = text.trim().toLowerCase();
+    const match = uniquePeople.find((p) => p.name.trim().toLowerCase() === trimmed);
+    if (match) {
+      setSelectedPersonId(match.id);
+      if (!personPhone && match.phone) {
+        setPersonPhone(match.phone);
+      }
+    } else {
+      setSelectedPersonId('');
+    }
+  };
 
   const handleSubmit = async () => {
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid payment amount greater than ₹0.');
+      Alert.alert('Invalid Amount', 'Please enter a valid amount greater than ₹0.');
       return;
     }
 
-    if (!activePersonData) {
-      Alert.alert('Select Person', 'Please select a person to record this payment.');
+    if (isReceive) {
+      // 1. Resolve Person (existing or create new)
+      let resolvedPerson: Person | undefined = selectedPerson;
+      if (!resolvedPerson) {
+        const cleanName = personName.trim();
+        if (!cleanName) {
+          Alert.alert('Required Field', 'Please select an existing person or enter a new person\'s name.');
+          return;
+        }
+        const existingMatch = uniquePeople.find(
+          (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (existingMatch) {
+          resolvedPerson = existingMatch;
+        }
+      }
+
+      setIsSubmitting(true);
+      try {
+        if (!resolvedPerson) {
+          resolvedPerson = await addPerson({
+            name: personName.trim(),
+            phone: personPhone.trim() || undefined,
+          });
+        }
+
+        const bal = personBalancesMap.get(resolvedPerson.id);
+        const outstandingReceivable = bal?.receivable || 0;
+        const toDeduct = Math.min(numAmount, outstandingReceivable);
+        const toBorrow = Math.max(0, numAmount - outstandingReceivable);
+
+        // Case A / C: Deduct from existing receivables (oldest first)
+        if (toDeduct > 0 && bal) {
+          let remainingToSettle = toDeduct;
+          const sortedCredits = [...bal.pendingCreditRecords].sort((a, b) =>
+            a.transactionDate.localeCompare(b.transactionDate)
+          );
+          for (const rec of sortedCredits) {
+            if (remainingToSettle <= 0) break;
+            const amountForRec = Math.min(rec.remainingAmount, remainingToSettle);
+            await settleCreditDebt(
+              rec.id,
+              amountForRec,
+              [],
+              notes.trim() || undefined,
+              date,
+              time
+            );
+            remainingToSettle -= amountForRec;
+          }
+        }
+
+        // Case B / C: Record new or excess amount as money borrowed from them
+        if (toBorrow > 0) {
+          const cleanNotes = notes.trim();
+          const finalNotes = cleanNotes
+            ? cleanNotes
+            : toDeduct > 0
+            ? `Excess received after clearing ${formatRupees(toDeduct)} receivable`
+            : 'Money received (Borrowed)';
+
+          await addCreditDebt({
+            type: 'debt',
+            counterpartName: resolvedPerson.name,
+            counterpartPhone: resolvedPerson.phone || personPhone.trim() || undefined,
+            personId: resolvedPerson.id,
+            originalAmount: toBorrow,
+            settledAmount: 0,
+            status: 'pending',
+            transactionDate: date,
+            transactionTime: time,
+            notes: finalNotes,
+            attachments: [],
+            repayments: [],
+          });
+        }
+
+        if (toDeduct > 0 && toBorrow > 0) {
+          Alert.alert(
+            'Transaction Saved',
+            `Cleared ${formatRupees(toDeduct)} owed by ${resolvedPerson.name} and recorded remaining ${formatRupees(toBorrow)} as borrowed.`
+          );
+        } else if (toDeduct > 0) {
+          Alert.alert(
+            'Payment Received',
+            `Deducted ${formatRupees(toDeduct)} from ${resolvedPerson.name}'s outstanding balance.`
+          );
+        } else {
+          Alert.alert(
+            'Borrowed Recorded',
+            `Recorded ${formatRupees(toBorrow)} borrowed from ${resolvedPerson.name}.`
+          );
+        }
+        onClose();
+      } catch (err: any) {
+        console.error('[KhataSettle Receive Error]', err);
+        Alert.alert('Save Failed', err.message || 'Could not record transaction.');
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
-    if (numAmount > activePersonData.totalPending) {
+    // Repay Mode (used from Person Ledger)
+    if (!activeRepayData) {
+      Alert.alert('Select Person', 'Please select a person to record this repayment.');
+      return;
+    }
+
+    if (numAmount > activeRepayData.totalPending) {
       Alert.alert(
         'Amount Exceeds Balance',
-        `Payment cannot exceed total pending balance of ${formatRupees(activePersonData.totalPending)}.`
+        `Repayment cannot exceed total pending balance of ${formatRupees(activeRepayData.totalPending)}.`
       );
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // Allocate payment across the selected record or the oldest pending records
       let remainingToSettle = numAmount;
-      const recordsToProcess = selectedRecordId
-        ? activePersonData.pendingRecords.filter((r) => r.id === selectedRecordId)
-        : [...activePersonData.pendingRecords].sort((a, b) =>
-            a.transactionDate.localeCompare(b.transactionDate)
-          );
+      const recordsToProcess = [...activeRepayData.pendingRecords].sort((a, b) =>
+        a.transactionDate.localeCompare(b.transactionDate)
+      );
 
       for (const rec of recordsToProcess) {
         if (remainingToSettle <= 0) break;
@@ -152,25 +393,17 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
       }
 
       Alert.alert(
-        'Payment Recorded',
-        `Successfully recorded ${mode === 'receive' ? 'received payment' : 'debt repayment'} of ${formatRupees(
-          numAmount
-        )} for ${activePersonData.person.name}.`
+        'Repayment Recorded',
+        `Successfully recorded debt repayment of ${formatRupees(numAmount)} for ${activeRepayData.person.name}.`
       );
-
       onClose();
     } catch (err: any) {
-      console.error('[KhataSettle Submit Error]', err);
-      Alert.alert(
-        'Settlement Failed',
-        err.message || 'Could not record payment to database. Please check Supabase setup and try again.'
-      );
+      console.error('[KhataSettle Repay Error]', err);
+      Alert.alert('Settlement Failed', err.message || 'Could not record repayment.');
     } finally {
       setIsSubmitting(false);
     }
   };
-
-  const isReceive = mode === 'receive';
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
@@ -180,11 +413,11 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
           <View style={styles.header}>
             <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
               <Text style={styles.title} numberOfLines={1}>
-                {isReceive ? 'Receive Money (Payment Received)' : 'Repay Money (Debt Repaid)'}
+                {isReceive ? 'Receive Money' : 'Repay Money (Debt Repaid)'}
               </Text>
               <Text style={styles.subtitle}>
                 {isReceive
-                  ? 'Record money received from someone who owes you'
+                  ? 'Select a person or add a new one — balances adjust automatically'
                   : 'Record money you paid back to someone you owe'}
               </Text>
             </View>
@@ -193,21 +426,14 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          {eligiblePeople.length === 0 ? (
+          {!isReceive && repayEligiblePeople.length === 0 ? (
             <View style={styles.emptyContainer}>
-              <View style={[styles.emptyIconBox, isReceive ? styles.bgRec : styles.bgPay]}>
-                <CheckCircle2
-                  size={36}
-                  color={isReceive ? colors.receivable.solid : colors.payable.solid}
-                />
+              <View style={[styles.emptyIconBox, styles.bgPay]}>
+                <CheckCircle2 size={36} color={colors.payable.solid} />
               </View>
-              <Text style={styles.emptyTitle}>
-                {isReceive ? 'No Pending Receivables' : 'No Pending Debts'}
-              </Text>
+              <Text style={styles.emptyTitle}>No Pending Debts</Text>
               <Text style={styles.emptyText}>
-                {isReceive
-                  ? 'There are currently no outstanding loans to collect. All credit accounts are fully settled!'
-                  : 'You have no outstanding debts to repay. All borrowed accounts are clear!'}
+                You have no outstanding debts to repay. All borrowed accounts are clear!
               </Text>
               <TouchableOpacity style={styles.emptyBtn} onPress={onClose}>
                 <Text style={styles.emptyBtnText}>Done</Text>
@@ -216,71 +442,170 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
           ) : (
             <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
               {/* Person Selector */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>
-                  {isReceive ? 'SELECT PERSON (WHO PAID YOU?) *' : 'SELECT PERSON (WHO DID YOU REPAY?) *'}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillsScroll}>
-                  {eligiblePeople.map((item) => (
+              {isReceive ? (
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>SELECT PERSON OR ADD NEW *</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillsScroll}>
                     <TouchableOpacity
-                      key={item.person.id}
+                      key="__add_new_person__"
                       style={[
                         styles.personPill,
-                        selectedPersonId === item.person.id && styles.personPillActive,
+                        styles.addNewPill,
+                        isAddingNewPerson && styles.addNewPillActive,
                       ]}
-                      onPress={() => {
-                        setSelectedPersonId(item.person.id);
-                        setSelectedRecordId('');
-                      }}
+                      onPress={handleTapAddNewPerson}
                     >
-                      <UserCheck
+                      <UserPlus
                         size={14}
-                        color={
-                          selectedPersonId === item.person.id ? colors.white : colors.slate[600]
-                        }
+                        color={isAddingNewPerson ? colors.white : colors.brand[700]}
                       />
                       <Text
                         style={[
                           styles.personPillText,
-                          selectedPersonId === item.person.id && styles.personPillTextActive,
+                          styles.addNewPillText,
+                          isAddingNewPerson && styles.personPillTextActive,
                         ]}
                       >
-                        {item.person.name} ({formatRupees(item.totalPending)})
+                        + Add Person
                       </Text>
                     </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
 
-              {/* Outstanding Balance Banner */}
-              {activePersonData && (
+                    {uniquePeople.map((p) => {
+                      const isSel = !isAddingNewPerson && selectedPersonId === p.id;
+                      const bal = personBalancesMap.get(p.id);
+                      const recAmt = bal?.receivable || 0;
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          style={[styles.personPill, isSel && styles.personPillActive]}
+                          onPress={() => handleSelectExistingPerson(p)}
+                        >
+                          <UserCheck size={14} color={isSel ? colors.white : colors.slate[600]} />
+                          <Text style={[styles.personPillText, isSel && styles.personPillTextActive]}>
+                            {p.name}
+                            {recAmt > 0 ? ` (Owes ${formatRupees(recAmt)})` : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : (
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>SELECT PERSON (WHO DID YOU REPAY?) *</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillsScroll}>
+                    {repayEligiblePeople.map((item) => (
+                      <TouchableOpacity
+                        key={item.person.id}
+                        style={[
+                          styles.personPill,
+                          selectedPersonId === item.person.id && styles.personPillActive,
+                        ]}
+                        onPress={() => setSelectedPersonId(item.person.id)}
+                      >
+                        <UserCheck
+                          size={14}
+                          color={selectedPersonId === item.person.id ? colors.white : colors.slate[600]}
+                        />
+                        <Text
+                          style={[
+                            styles.personPillText,
+                            selectedPersonId === item.person.id && styles.personPillTextActive,
+                          ]}
+                        >
+                          {item.person.name} ({formatRupees(item.totalPending)})
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* New Person Inputs when "+ Add Person" is active */}
+              {isReceive && isAddingNewPerson && (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>NEW PERSON NAME *</Text>
+                    <View style={styles.iconInput}>
+                      <User size={15} color={colors.slate[400]} />
+                      <TextInput
+                        style={styles.inlineInput}
+                        placeholder="Enter person or contact name..."
+                        placeholderTextColor={colors.slate[400]}
+                        value={personName}
+                        onChangeText={handlePersonNameChange}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>PHONE NUMBER (OPTIONAL)</Text>
+                    <View style={styles.iconInput}>
+                      <Phone size={15} color={colors.slate[400]} />
+                      <TextInput
+                        style={styles.inlineInput}
+                        placeholder="e.g. 9876543210"
+                        placeholderTextColor={colors.slate[400]}
+                        keyboardType="phone-pad"
+                        value={personPhone}
+                        onChangeText={setPersonPhone}
+                      />
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {/* Existing Person Balance Summary Banner */}
+              {isReceive && selectedPerson && (
                 <View style={styles.balanceCard}>
                   <View style={styles.balanceRow}>
                     <Text style={styles.balanceLabel}>
-                      {isReceive ? 'Total Money Owed To You' : 'Total Money You Owe'}
+                      {selectedPersonBalance.receivable > 0
+                        ? `${selectedPerson.name} owes you`
+                        : `No debt owed by ${selectedPerson.name}`}
                     </Text>
                     <Text
                       style={[
                         styles.balanceAmount,
-                        isReceive ? styles.textRec : styles.textPay,
+                        selectedPersonBalance.receivable > 0 ? styles.textRec : styles.textMuted,
                       ]}
                     >
-                      {formatRupees(activePersonData.totalPending)}
+                      {formatRupees(selectedPersonBalance.receivable)}
                     </Text>
                   </View>
                 </View>
               )}
 
-              {/* Payment Amount Input */}
+              {!isReceive && activeRepayData && (
+                <View style={styles.balanceCard}>
+                  <View style={styles.balanceRow}>
+                    <Text style={styles.balanceLabel}>Total Money You Owe</Text>
+                    <Text style={[styles.balanceAmount, styles.textPay]}>
+                      {formatRupees(activeRepayData.totalPending)}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Amount Input */}
               <View style={styles.inputGroup}>
                 <View style={styles.labelRow}>
-                  <Text style={styles.inputLabel}>AMOUNT (₹) *</Text>
-                  {activePersonData && (
+                  <Text style={styles.inputLabel}>AMOUNT RECEIVED (₹) *</Text>
+                  {isReceive && selectedPersonBalance.receivable > 0 && (
                     <TouchableOpacity
-                      onPress={() => setAmount(String(activePersonData.totalPending))}
+                      onPress={() => setAmount(String(selectedPersonBalance.receivable))}
                     >
                       <Text style={styles.fullAmountBtnText}>
-                        Pay Full ({formatRupees(activePersonData.totalPending)})
+                        Receive Full ({formatRupees(selectedPersonBalance.receivable)})
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {!isReceive && activeRepayData && (
+                    <TouchableOpacity
+                      onPress={() => setAmount(String(activeRepayData.totalPending))}
+                    >
+                      <Text style={styles.fullAmountBtnText}>
+                        Pay Full ({formatRupees(activeRepayData.totalPending)})
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -295,7 +620,66 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
                 />
               </View>
 
-              {/* ONE Single-Line Combined Date & Time Field */}
+              {/* Transaction Preview Card (before saving) */}
+              {isReceive && receivePreview && (selectedPerson || personName.trim().length > 0) && (
+                <View style={styles.previewCard}>
+                  <View style={styles.previewHeader}>
+                    <Info size={14} color={colors.brand[700]} />
+                    <Text style={styles.previewTitle}>Transaction Preview</Text>
+                  </View>
+
+                  {receivePreview.toDeduct > 0 && receivePreview.toBorrow === 0 && (
+                    <View style={styles.previewBody}>
+                      <Text style={styles.previewLine}>
+                        • Deduct{' '}
+                        <Text style={styles.previewBoldRec}>
+                          {formatRupees(receivePreview.toDeduct)}
+                        </Text>{' '}
+                        from {receivePreview.targetName}&apos;s debt to you.
+                      </Text>
+                      <Text style={styles.previewSub}>
+                        Remaining they owe you: {formatRupees(receivePreview.remainingReceivableAfter)}
+                      </Text>
+                    </View>
+                  )}
+
+                  {receivePreview.toDeduct === 0 && receivePreview.toBorrow > 0 && (
+                    <View style={styles.previewBody}>
+                      <Text style={styles.previewLine}>
+                        • Record{' '}
+                        <Text style={styles.previewBoldPay}>
+                          {formatRupees(receivePreview.toBorrow)}
+                        </Text>{' '}
+                        as money you borrowed from {receivePreview.targetName}.
+                      </Text>
+                      <Text style={styles.previewSub}>
+                        Your payable to {receivePreview.targetName}: {formatRupees(receivePreview.newTotalPayable)}
+                      </Text>
+                    </View>
+                  )}
+
+                  {receivePreview.toDeduct > 0 && receivePreview.toBorrow > 0 && (
+                    <View style={styles.previewBody}>
+                      <Text style={styles.previewLine}>
+                        • 1. Clear{' '}
+                        <Text style={styles.previewBoldRec}>
+                          {formatRupees(receivePreview.toDeduct)}
+                        </Text>{' '}
+                        owed to you by {receivePreview.targetName} (Debt → ₹0).
+                      </Text>
+                      <Text style={styles.previewLine}>
+                        • 2. Record remaining{' '}
+                        <Text style={styles.previewBoldPay}>
+                          {formatRupees(receivePreview.toBorrow)}
+                        </Text>{' '}
+                        as money borrowed from {receivePreview.targetName}.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* Date & Time Field */}
               <DateTimePickerField
                 date={date}
                 time={time}
@@ -303,15 +687,15 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
                   setDate(newDate);
                   setTime(newTime);
                 }}
-                label={mode === 'receive' ? 'PAYMENT RECEIVED DATE & TIME' : 'REPAYMENT DATE & TIME'}
+                label={isReceive ? 'RECEIVED DATE & TIME' : 'REPAYMENT DATE & TIME'}
               />
 
               {/* Notes */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>PAYMENT NOTES / MODE</Text>
+                <Text style={styles.inputLabel}>NOTES / PAYMENT MODE</Text>
                 <TextInput
                   style={[styles.textInput, styles.notesInput]}
-                  placeholder="e.g. Paid via GPay, Cash handed over, Bank transfer..."
+                  placeholder="e.g. Received via GPay, Cash handed over, Bank transfer..."
                   placeholderTextColor={colors.slate[400]}
                   value={notes}
                   onChangeText={setNotes}
@@ -339,7 +723,7 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
                       <ArrowUpRight size={18} color={colors.white} />
                     )}
                     <Text style={styles.submitBtnText}>
-                      {isReceive ? 'Confirm Payment Received' : 'Confirm Debt Repaid'}
+                      {isReceive ? 'Confirm Receive Money' : 'Confirm Debt Repaid'}
                     </Text>
                   </>
                 )}
@@ -389,7 +773,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   scrollContent: {
-    maxHeight: 460,
+    maxHeight: 490,
   },
   inputGroup: {
     marginBottom: 14,
@@ -428,6 +812,18 @@ const styles = StyleSheet.create({
   personPillActive: {
     backgroundColor: colors.brand[600],
   },
+  addNewPill: {
+    backgroundColor: colors.brand[50],
+    borderWidth: 1,
+    borderColor: colors.brand[200],
+  },
+  addNewPillActive: {
+    backgroundColor: colors.brand[600],
+    borderColor: colors.brand[600],
+  },
+  addNewPillText: {
+    color: colors.brand[700],
+  },
   personPillText: {
     fontSize: 12,
     fontWeight: '700',
@@ -448,14 +844,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   balanceLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: colors.slate[600],
+    flex: 1,
   },
   balanceAmount: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
   },
   textRec: {
@@ -463,6 +861,9 @@ const styles = StyleSheet.create({
   },
   textPay: {
     color: colors.payable.solid,
+  },
+  textMuted: {
+    color: colors.slate[500],
   },
   amountInput: {
     backgroundColor: colors.slate[50],
@@ -474,6 +875,50 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '900',
     color: colors.slate[900],
+  },
+  previewCard: {
+    backgroundColor: '#f0f9ff',
+    borderWidth: 1,
+    borderColor: '#bae6fd',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+    gap: 6,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  previewTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: colors.brand[800],
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  previewBody: {
+    gap: 4,
+  },
+  previewLine: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: colors.slate[700],
+    fontWeight: '600',
+  },
+  previewSub: {
+    fontSize: 11.5,
+    color: colors.slate[500],
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  previewBoldRec: {
+    fontWeight: '800',
+    color: colors.receivable.text,
+  },
+  previewBoldPay: {
+    fontWeight: '800',
+    color: colors.payable.text,
   },
   textInput: {
     backgroundColor: colors.slate[50],
@@ -487,14 +932,6 @@ const styles = StyleSheet.create({
   },
   notesInput: {
     marginTop: 6,
-  },
-  dualRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
-  },
-  dualCol: {
-    flex: 1,
   },
   iconInput: {
     flexDirection: 'row',
@@ -510,7 +947,7 @@ const styles = StyleSheet.create({
   inlineInput: {
     flex: 1,
     paddingVertical: 10,
-    fontSize: 12,
+    fontSize: 13,
     color: colors.slate[900],
   },
   submitBtn: {
@@ -545,9 +982,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-  },
-  bgRec: {
-    backgroundColor: colors.receivable.bg,
   },
   bgPay: {
     backgroundColor: colors.payable.bg,

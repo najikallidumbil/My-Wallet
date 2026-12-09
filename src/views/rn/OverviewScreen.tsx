@@ -47,6 +47,7 @@ import { ExpenseDonutChart } from '../../components/rn/charts/ExpenseDonutChart'
 import { IncomeDonutChart } from '../../components/rn/charts/IncomeDonutChart';
 import { MonthlyTrendsBarChart } from '../../components/rn/charts/MonthlyTrendsBarChart';
 import { BalanceGrowthAreaChart } from '../../components/rn/charts/BalanceGrowthAreaChart';
+import { CombinedNetWorthChart } from '../../components/rn/charts/CombinedNetWorthChart';
 
 // Modals
 import { AnalyticsTransactionModal } from '../../components/rn/analytics/AnalyticsTransactionModal';
@@ -123,12 +124,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     return calculateDashboardKPIs(transactions, dateRange, prevRange, actualCashBalance);
   }, [transactions, dateRange, prevRange, actualCashBalance]);
 
-  // Financial Position Bar Proportions
-  const totalBar = Math.max(1, Math.abs(actualCashBalance) + totalReceivable + totalPayable);
-  const cashPct = Math.max(8, (Math.max(0, actualCashBalance) / totalBar) * 100);
-  const recPct = Math.max(8, (totalReceivable / totalBar) * 100);
-  const payPct = Math.max(8, (totalPayable / totalBar) * 100);
-
   // Recent Khata Activity
   const recentKhataActivity = useMemo(() => {
     return [...creditDebtRecords]
@@ -193,10 +188,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         {/* 1. Analytics Header & Date Filter Bar */}
         <View style={styles.filterSection}>
           <View style={styles.analyticsHeaderRow}>
-            <View>
+            <View style={styles.analyticsTitleCol}>
               <View style={styles.analyticsTitleWrap}>
                 <Sparkles size={16} color={colors.brand[600]} />
-                <Text style={styles.analyticsMainTitle}>Financial Analytics</Text>
+                <Text style={styles.analyticsMainTitle} numberOfLines={1}>Financial Analytics</Text>
               </View>
               <Text style={styles.dateRangeSubtitle}>
                 {dateRange.startDate} to {dateRange.endDate} • {dateRange.label}
@@ -210,7 +205,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                 activeOpacity={0.7}
               >
                 <Download size={13} color={colors.white} strokeWidth={2.4} />
-                <Text style={styles.downloadPdfTriggerText}>Download PDF</Text>
+                <Text style={styles.downloadPdfTriggerText} numberOfLines={1}>Download PDF</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -219,7 +214,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                 activeOpacity={0.7}
               >
                 <Calendar size={13} color={colors.brand[600]} />
-                <Text style={styles.customDateTriggerText}>Range</Text>
+                <Text style={styles.customDateTriggerText} numberOfLines={1}>Range</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -486,43 +481,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           </View>
         </View>
 
-        {/* 5. Financial Position Asset/Liability Proportions */}
-        <View style={styles.breakdownCard}>
-          <View style={styles.breakdownHeader}>
-            <Text style={styles.cardTitle}>Financial Position Breakdown</Text>
-            <Text style={styles.cardSub}>Visual distribution of assets and liabilities</Text>
-          </View>
-
-          <View style={styles.barContainer}>
-            <View style={[styles.barSegment, { flex: cashPct, backgroundColor: colors.income.solid }]} />
-            <View style={[styles.barSegment, { flex: recPct, backgroundColor: colors.receivable.solid }]} />
-            <View style={[styles.barSegment, { flex: payPct, backgroundColor: colors.payable.solid }]} />
-          </View>
-
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.income.solid }]} />
-              <View>
-                <Text style={styles.legendLabel}>Available Cash</Text>
-                <Text style={styles.legendVal}>{formatRupees(actualCashBalance)}</Text>
-              </View>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.receivable.solid }]} />
-              <View>
-                <Text style={styles.legendLabel}>Receivable (Khata)</Text>
-                <Text style={styles.legendVal}>{formatRupees(totalReceivable)}</Text>
-              </View>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.payable.solid }]} />
-              <View>
-                <Text style={styles.legendLabel}>Payable (Khata)</Text>
-                <Text style={styles.legendVal}>{formatRupees(totalPayable)}</Text>
-              </View>
-            </View>
-          </View>
-        </View>
+        {/* 5. Total Net Worth Trend & Combined Financial Position */}
+        <CombinedNetWorthChart
+          transactions={transactions}
+          creditDebtRecords={creditDebtRecords}
+          actualCashBalance={actualCashBalance}
+          totalReceivable={totalReceivable}
+          totalPayable={totalPayable}
+        />
 
         {/* 6. Recent Khata Activity Section */}
         <View style={styles.khataSectionCard}>
@@ -776,9 +742,15 @@ const styles = StyleSheet.create({
   },
   analyticsHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 8,
+  },
+  analyticsTitleCol: {
+    flex: 1,
+    minWidth: 180,
   },
   analyticsTitleWrap: {
     flexDirection: 'row',
@@ -790,6 +762,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: colors.slate[900],
     letterSpacing: -0.3,
+    flexShrink: 1,
   },
   dateRangeSubtitle: {
     fontSize: 11,
@@ -799,8 +772,10 @@ const styles = StyleSheet.create({
   },
   headerButtonsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
   downloadPdfTrigger: {
     flexDirection: 'row',
@@ -864,6 +839,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
   },
   pdfBannerIconBox: {
     width: 44,
@@ -910,8 +886,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   pdfBannerBtnMobile: {
+    width: '100%',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   pdfBannerBtnText: {
     fontSize: 11,
@@ -1472,7 +1449,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    width: '48%',
+    flexBasis: '46%',
+    flexGrow: 1,
+    minWidth: 135,
     backgroundColor: colors.slate[50],
     padding: 10,
     borderRadius: 12,
@@ -1486,9 +1465,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   accountInfo: {
     flex: 1,
+    minWidth: 0,
   },
   accountName: {
     fontSize: 12,

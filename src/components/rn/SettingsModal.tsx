@@ -9,10 +9,11 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  Share,
   Platform,
   Switch,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   X,
   Settings,
@@ -24,7 +25,6 @@ import {
   ShieldCheck,
   Cloud,
   RefreshCw,
-  Download,
   Upload,
   LogOut,
   KeyRound,
@@ -43,7 +43,9 @@ import {
   Tag,
   ChevronRight,
   Layers,
+  FileSpreadsheet,
 } from 'lucide-react-native';
+import { exportExcelBackup, exportCsvBackup } from '../../services/excelCsvService';
 import { useWallet } from '../../context/WalletContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSecurity } from '../../context/SecurityContext';
@@ -79,9 +81,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     hasUnmigratedLocalData,
     triggerManualSync,
     migrateLocalDataToCloud,
-    exportAllDataJson,
     exportTransactionsCsv,
-    restoreFromJsonBackup,
+    restoreFromSpreadsheetContent,
     triggerBackupNow,
     backupHistory,
     lastBackupTime,
@@ -146,9 +147,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [mobileModalError, setMobileModalError] = useState<string | null>(null);
   const [isSavingMobile, setIsSavingMobile] = useState(false);
 
-  // Restore JSON modal states
+  // Restore data modal states
   const [isRestoreModalOpen, setIsRestoreModalOpen] = useState(false);
-  const [restoreJsonInput, setRestoreJsonInput] = useState('');
   const [restoreLoading, setRestoreLoading] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
@@ -262,26 +262,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Export JSON Backup
-  const handleExportJson = async () => {
+  // Export Excel (.xls)
+  const handleExportExcel = async () => {
     try {
-      const jsonStr = exportAllDataJson();
-      if (Platform.OS === 'web') {
-        const blob = new Blob([jsonStr], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `my_wallet_backup_${new Date().toISOString().split('T')[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-      } else {
-        await Share.share({
-          title: 'My Wallet Backup',
-          message: jsonStr,
-        });
-      }
+      await exportExcelBackup(transactions, creditDebtRecords, categories);
     } catch (e: any) {
-      Alert.alert('Export Error', e.message || 'Failed to export backup JSON');
+      Alert.alert('Export Error', e.message || 'Failed to export Excel file');
     }
   };
 
@@ -289,43 +275,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleExportCsv = async () => {
     try {
       const csvStr = exportTransactionsCsv();
-      if (Platform.OS === 'web') {
-        const blob = new Blob([csvStr], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `transactions_${new Date().toISOString().split('T')[0]}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
-      } else {
-        await Share.share({
-          title: 'My Wallet Transactions CSV',
-          message: csvStr,
-        });
-      }
+      await exportCsvBackup(csvStr);
     } catch (e: any) {
       Alert.alert('Export Error', e.message || 'Failed to export CSV');
     }
   };
 
-  // Handle Restore
-  const handleProcessRestore = async () => {
-    if (!restoreJsonInput.trim()) {
-      setRestoreError('Please paste valid JSON backup content.');
+  // Restore from Gmail / Email Cloud Account
+  const handleRestoreFromGmail = async () => {
+    if (!user) {
+      setRestoreError('Please sign in with your Gmail / Email account first to restore cloud records.');
       return;
     }
-
     setRestoreLoading(true);
     setRestoreError(null);
-    const res = await restoreFromJsonBackup(restoreJsonInput);
-    setRestoreLoading(false);
+    try {
+      const syncRes = await triggerManualSync();
+      await refreshBackupHistory();
+      setRestoreLoading(false);
+      if (syncRes.success) {
+        Alert.alert(
+          'Gmail Account Restored',
+          `Synced and restored cloud records for ${user.email}.`
+        );
+        setIsRestoreModalOpen(false);
+      } else {
+        setRestoreError(syncRes.error || 'Could not sync with cloud account.');
+      }
+    } catch (e: any) {
+      setRestoreLoading(false);
+      setRestoreError(e.message || 'Failed to restore from Gmail account.');
+    }
+  };
 
-    if (res.success) {
-      Alert.alert('Restore Complete', `Successfully restored ${res.restoredCount} new records.`);
-      setIsRestoreModalOpen(false);
-      setRestoreJsonInput('');
-    } else {
-      setRestoreError(res.error || 'Failed to restore backup.');
+  // Restore from Excel (.xls) or CSV file
+  const handlePickSpreadsheetRestore = async () => {
+    setRestoreError(null);
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: [
+          'text/csv',
+          'text/comma-separated-values',
+          'application/vnd.ms-excel',
+          'application/xml',
+          'text/xml',
+          '*/*',
+        ],
+        copyToCacheDirectory: true,
+      });
+
+      if (res.canceled || !res.assets || !res.assets[0]) {
+        return;
+      }
+
+      const asset = res.assets[0];
+      setRestoreLoading(true);
+
+      let content = '';
+      if (Platform.OS === 'web') {
+        const resp = await fetch(asset.uri);
+        content = await resp.text();
+      } else {
+        content = await FileSystem.readAsStringAsync(asset.uri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      }
+
+      const importRes = await restoreFromSpreadsheetContent(content);
+      setRestoreLoading(false);
+
+      if (importRes.success) {
+        Alert.alert(
+          'Restore Complete',
+          `Successfully imported ${importRes.restoredCount} record(s) from ${asset.name}.`
+        );
+        setIsRestoreModalOpen(false);
+      } else {
+        setRestoreError(importRes.error || 'Could not import records from this file.');
+      }
+    } catch (e: any) {
+      setRestoreLoading(false);
+      setRestoreError(e.message || 'Failed to read the selected Excel/CSV file.');
     }
   };
 
@@ -494,9 +524,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <View style={styles.emailIconBox}>
                       <Mail size={16} color={colors.brand[600]} />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 120 }}>
                       <Text style={styles.emailLabel}>Primary Email</Text>
-                      <Text style={styles.emailValue}>{user.email}</Text>
+                      <Text style={styles.emailValue} numberOfLines={1} ellipsizeMode="middle">
+                        {user.email}
+                      </Text>
                     </View>
                     <View style={styles.verifiedBadge}>
                       <Check size={12} color={colors.income.text} />
@@ -509,12 +541,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <View style={[styles.emailIconBox, { backgroundColor: colors.brand[50] }]}>
                       <Phone size={16} color={colors.brand[600]} />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 120 }}>
                       <Text style={styles.emailLabel}>Mobile Number</Text>
                       {registeredMobile ? (
-                        <Text style={styles.emailValue}>{registeredMobile}</Text>
+                        <Text style={styles.emailValue} numberOfLines={1}>
+                          {registeredMobile}
+                        </Text>
                       ) : (
-                        <Text style={styles.emptyMobileText}>Not added (Optional)</Text>
+                        <Text style={styles.emptyMobileText} numberOfLines={1}>
+                          Not added (Optional)
+                        </Text>
                       )}
                     </View>
                     {registeredMobile ? (
@@ -537,7 +573,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         style={styles.addMobileBtn}
                         onPress={handleOpenAddMobile}
                       >
-                        <Text style={styles.addMobileBtnText}>+ Add Mobile Number</Text>
+                        <Text style={styles.addMobileBtnText} numberOfLines={1}>
+                          + Add Mobile
+                        </Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -547,9 +585,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <View style={[styles.emailIconBox, { backgroundColor: colors.cyan[50] }]}>
                       <Shield size={16} color={colors.cyan[600]} />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 120 }}>
                       <Text style={styles.emailLabel}>Backup / Recovery Email</Text>
-                      <Text style={styles.emailValue}>
+                      <Text style={styles.emailValue} numberOfLines={1} ellipsizeMode="middle">
                         {profile?.recoveryEmail || 'Not configured'}
                       </Text>
                     </View>
@@ -883,10 +921,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Data Export & Restore Actions */}
               <View style={styles.actionGrid}>
-                <TouchableOpacity style={styles.actionCard} onPress={handleExportJson}>
-                  <Download size={16} color={colors.slate[700]} />
-                  <Text style={styles.actionCardTitle}>Export Backup (JSON)</Text>
-                  <Text style={styles.actionCardDesc}>Full vault data</Text>
+                <TouchableOpacity style={styles.actionCard} onPress={handleExportExcel}>
+                  <FileSpreadsheet size={16} color="#15803d" />
+                  <Text style={styles.actionCardTitle}>Export Excel</Text>
+                  <Text style={styles.actionCardDesc}>Finance & Khata</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.actionCard} onPress={handleExportCsv}>
@@ -904,9 +942,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <Upload size={16} color={colors.brand[600]} />
                   <Text style={[styles.actionCardTitle, { color: colors.brand[600] }]}>
-                    Restore Backup
+                    Restore Data
                   </Text>
-                  <Text style={styles.actionCardDesc}>From JSON file</Text>
+                  <Text style={styles.actionCardDesc}>Gmail, Excel / CSV</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1106,13 +1144,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </View>
       </Modal>
 
-      {/* RESTORE JSON BACKUP MODAL */}
+      {/* RESTORE DATA MODAL (Gmail Cloud + Excel / CSV) */}
       <Modal visible={isRestoreModalOpen} transparent animationType="fade">
         <View style={styles.backdrop}>
           <View style={styles.innerModalCard}>
             <View style={styles.header}>
-              <Text style={styles.innerModalTitle}>Restore from JSON Backup</Text>
-              <TouchableOpacity onPress={() => setIsRestoreModalOpen(false)}>
+              <Text style={[styles.innerModalTitle, { flex: 1, minWidth: 0 }]} numberOfLines={1}>
+                Restore Data
+              </Text>
+              <TouchableOpacity onPress={() => setIsRestoreModalOpen(false)} style={styles.closeBtn}>
                 <X size={20} color={colors.slate[500]} />
               </TouchableOpacity>
             </View>
@@ -1125,28 +1165,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             <Text style={styles.innerModalDesc}>
-              Paste the contents of your exported JSON backup file below. Existing transactions will not be duplicated.
+              Restore your records directly from your Gmail / Email cloud account or import an Excel (.xls) or CSV file.
             </Text>
 
-            <TextInput
-              style={styles.jsonInput}
-              multiline
-              placeholder='{"version": "1.0", "transactions": [...] }'
-              placeholderTextColor={colors.slate[400]}
-              value={restoreJsonInput}
-              onChangeText={setRestoreJsonInput}
-            />
-
+            {/* Option 1: Restore from Gmail / Email Cloud */}
             <TouchableOpacity
-              style={styles.modalPrimaryBtn}
-              onPress={handleProcessRestore}
+              style={[styles.modalPrimaryBtn, { flexDirection: 'row', gap: 8, paddingHorizontal: 12 }]}
+              onPress={handleRestoreFromGmail}
               disabled={restoreLoading}
             >
               {restoreLoading ? (
                 <ActivityIndicator color={colors.white} />
               ) : (
-                <Text style={styles.modalPrimaryBtnText}>Restore Records</Text>
+                <>
+                  <Mail size={16} color={colors.white} />
+                  <Text style={styles.modalPrimaryBtnText} numberOfLines={1}>
+                    {user?.email ? `Restore from Gmail (${user.email})` : 'Restore from Gmail Account'}
+                  </Text>
+                </>
               )}
+            </TouchableOpacity>
+
+            {/* Option 2: Restore from Excel (.xls) or CSV File */}
+            <TouchableOpacity
+              style={[
+                styles.modalSecondaryBtn,
+                { flexDirection: 'row', gap: 8, paddingHorizontal: 12, borderColor: colors.brand[200], backgroundColor: colors.brand[50] },
+              ]}
+              onPress={handlePickSpreadsheetRestore}
+              disabled={restoreLoading}
+            >
+              <FileSpreadsheet size={16} color={colors.brand[700]} />
+              <Text style={[styles.modalSecondaryBtnText, { color: colors.brand[700], fontWeight: '700' }]}>
+                Import Excel (.xls) or CSV File
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1157,10 +1209,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <View style={styles.backdrop}>
           <View style={styles.innerModalCard}>
             <View style={styles.header}>
-              <Text style={styles.innerModalTitle}>
+              <Text style={[styles.innerModalTitle, { flex: 1, minWidth: 0 }]} numberOfLines={1}>
                 {registeredMobile ? 'Edit Mobile Number' : 'Add Mobile Number'}
               </Text>
-              <TouchableOpacity onPress={() => setIsMobileModalOpen(false)}>
+              <TouchableOpacity onPress={() => setIsMobileModalOpen(false)} style={styles.closeBtn}>
                 <X size={20} color={colors.slate[500]} />
               </TouchableOpacity>
             </View>
@@ -1327,12 +1379,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: 10,
   },
   modalCard: {
     width: '100%',
     maxWidth: 500,
-    maxHeight: '90%',
+    maxHeight: '92%',
     backgroundColor: colors.white,
     borderRadius: 20,
     shadowColor: colors.slate[900],
@@ -1372,11 +1424,11 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   scrollContent: {
-    padding: 16,
-    gap: 14,
+    padding: 12,
+    gap: 12,
   },
   sectionCard: {
-    padding: 16,
+    padding: 13,
     backgroundColor: colors.slate[50],
     borderRadius: 14,
     borderWidth: 1,
@@ -1412,6 +1464,7 @@ const styles = StyleSheet.create({
   },
   emailRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 10,
   },
@@ -1526,8 +1579,10 @@ const styles = StyleSheet.create({
   },
   syncStatusRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     backgroundColor: colors.white,
     padding: 10,
     borderRadius: 10,
@@ -1613,10 +1668,12 @@ const styles = StyleSheet.create({
   },
   actionGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   actionCard: {
     flex: 1,
+    minWidth: 92,
     backgroundColor: colors.white,
     padding: 10,
     borderRadius: 10,
@@ -1651,6 +1708,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
   },
   categoryManageIcon: {
     width: 36,
@@ -1672,10 +1730,12 @@ const styles = StyleSheet.create({
   },
   inputRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   balanceInput: {
     flex: 1,
+    minWidth: 140,
     height: 40,
     backgroundColor: colors.white,
     borderRadius: 8,
@@ -1691,8 +1751,10 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: colors.income.text,
     paddingHorizontal: 14,
+    minHeight: 40,
     borderRadius: 8,
     justifyContent: 'center',
+    flexShrink: 0,
   },
   saveBalanceText: {
     color: colors.white,
@@ -1701,10 +1763,12 @@ const styles = StyleSheet.create({
   },
   statsGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   statBox: {
     flex: 1,
+    minWidth: 80,
     backgroundColor: colors.white,
     padding: 10,
     borderRadius: 10,

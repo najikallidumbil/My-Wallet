@@ -149,7 +149,7 @@ export async function createWalletBackup(
     const client = getSupabaseClient() as any;
     if (userId && client && isSupabaseConfigured()) {
       try {
-        const { error } = await client.from('wallet_backups').insert({
+        let { error } = await client.from('wallet_backups').insert({
           id: backupId,
           user_id: userId,
           backup_name: backupName,
@@ -160,8 +160,22 @@ export async function createWalletBackup(
           created_at: nowIso,
         });
 
+        // Fallback if older wallet_backups table lacks backup_type / record_counts / checksum columns
+        if (error && error.message?.includes('schema cache')) {
+          const fallbackRes = await client.from('wallet_backups').insert({
+            id: backupId,
+            user_id: userId,
+            backup_name: backupName,
+            data: payload,
+            created_at: nowIso,
+          });
+          error = fallbackRes.error;
+        }
+
         if (!error) {
           backupEntry.isCloudSynced = true;
+        } else if (error.message?.includes('schema cache')) {
+          console.log('[Backup] Cloud wallet_backups schema update pending; saved locally.');
         } else {
           console.warn('Cloud backup table insert notice:', error.message);
         }
