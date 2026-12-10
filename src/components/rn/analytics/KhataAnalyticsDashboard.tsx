@@ -82,6 +82,7 @@ export const KhataAnalyticsDashboard: React.FC<KhataAnalyticsDashboardProps> = (
   };
 
   const chartWidth = Math.max(260, containerWidth - 32);
+  const isCompactGrid = containerWidth < 410;
 
   // Date range calculation
   const dateRange = useMemo(() => {
@@ -138,15 +139,21 @@ export const KhataAnalyticsDashboard: React.FC<KhataAnalyticsDashboardProps> = (
           <View style={styles.headerIconBox}>
             <HandCoins size={17} color={colors.receivable.text} />
           </View>
-          <View>
-            <Text style={styles.headerTitle}>Khata Analytics</Text>
-            <Text style={styles.headerSubtitle}>Lending, Borrowing & Recovery Intelligence</Text>
+          <View style={styles.headerTextWrap}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              Khata Analytics
+            </Text>
+            <Text style={styles.headerSubtitle}>
+              Lending, Borrowing & Recovery Intelligence
+            </Text>
           </View>
         </View>
 
         <View style={styles.dateBadge}>
           <Calendar size={11} color={colors.slate[600]} />
-          <Text style={styles.dateBadgeText}>{dateRange.label}</Text>
+          <Text style={styles.dateBadgeText} numberOfLines={1}>
+            {dateRange.label}
+          </Text>
         </View>
       </View>
 
@@ -174,42 +181,138 @@ export const KhataAnalyticsDashboard: React.FC<KhataAnalyticsDashboardProps> = (
         })}
       </ScrollView>
 
-      {/* 3. Executive Mini-KPI Ribbon */}
-      <View style={styles.kpiRibbon}>
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>RECEIVABLE</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.receivable.text }]} numberOfLines={1}>
-            {formatRupees(analyticsData.pendingReceivable)}
-          </Text>
+      {/* 3. Executive Mini-KPI Summary (2x2 Grid on Mobile, 4-Col Ribbon on Wide) */}
+      {isCompactGrid ? (
+        <View style={styles.kpiGridCard}>
+          <View style={styles.kpiGridRow}>
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                RECEIVABLE
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.receivable.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {formatRupees(analyticsData.pendingReceivable)}
+              </Text>
+            </View>
+            <View style={styles.kpiGridVertDivider} />
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                PAYABLE
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.payable.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {formatRupees(analyticsData.pendingPayable)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.kpiGridHorizDivider} />
+
+          <View style={styles.kpiGridRow}>
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                NET POSITION
+              </Text>
+              <Text
+                style={[
+                  styles.kpiRibbonVal,
+                  { color: analyticsData.netPosition >= 0 ? colors.income.text : colors.expense.text },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {analyticsData.netPosition >= 0 ? '+' : ''}
+                {formatRupees(analyticsData.netPosition)}
+              </Text>
+            </View>
+            <View style={styles.kpiGridVertDivider} />
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                RECOVERY RATE
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.income.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {analyticsData.recoveryRate}%
+              </Text>
+            </View>
+          </View>
         </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>PAYABLE</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.payable.text }]} numberOfLines={1}>
-            {formatRupees(analyticsData.pendingPayable)}
-          </Text>
+      ) : (
+        <View style={styles.kpiRibbon}>
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              RECEIVABLE
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.receivable.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {formatRupees(analyticsData.pendingReceivable)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              PAYABLE
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.payable.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {formatRupees(analyticsData.pendingPayable)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              NET POSITION
+            </Text>
+            <Text
+              style={[
+                styles.kpiRibbonVal,
+                { color: analyticsData.netPosition >= 0 ? colors.income.text : colors.expense.text },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {analyticsData.netPosition >= 0 ? '+' : ''}
+              {formatRupees(analyticsData.netPosition)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              RECOVERY RATE
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.income.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {analyticsData.recoveryRate}%
+            </Text>
+          </View>
         </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>NET POSITION</Text>
-          <Text
-            style={[
-              styles.kpiRibbonVal,
-              { color: analyticsData.netPosition >= 0 ? colors.income.text : colors.expense.text },
-            ]}
-            numberOfLines={1}
-          >
-            {analyticsData.netPosition >= 0 ? '+' : ''}{formatRupees(analyticsData.netPosition)}
-          </Text>
-        </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>RECOVERY %</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.income.text }]} numberOfLines={1}>
-            {analyticsData.recoveryRate}%
-          </Text>
-        </View>
-      </View>
+      )}
 
       {/* 4. Chart Navigation Tabs (Inside Card) */}
       <ScrollView
@@ -358,7 +461,7 @@ export const KhataAnalyticsDashboard: React.FC<KhataAnalyticsDashboardProps> = (
                 styles.netPositionPill,
                 {
                   backgroundColor:
-                    analyticsData.netPosition >= 0 ? `${colors.income.solid}15` : `${colors.expense.solid}15`,
+                    analyticsData.netPosition >= 0 ? colors.income.bg : colors.expense.bg,
                 },
               ]}
             >
@@ -976,28 +1079,31 @@ export const KhataAnalyticsDashboard: React.FC<KhataAnalyticsDashboardProps> = (
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#E2E8F0',
     padding: 16,
     marginBottom: 16,
-    shadowColor: colors.slate[900],
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
   },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 12,
   },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 200,
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   headerIconBox: {
     width: 34,
@@ -1006,6 +1112,7 @@ const styles = StyleSheet.create({
     backgroundColor: `${colors.receivable.solid}15`,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   headerTitle: {
     fontSize: 16,
@@ -1016,6 +1123,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.slate[500],
     fontWeight: '500',
+    lineHeight: 15,
   },
   dateBadge: {
     flexDirection: 'row',
@@ -1025,6 +1133,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
+    flexShrink: 0,
+    alignSelf: 'flex-start',
   },
   dateBadgeText: {
     fontSize: 10,
@@ -1033,6 +1143,8 @@ const styles = StyleSheet.create({
   },
   filterScrollWrapper: {
     marginBottom: 12,
+    width: '100%',
+    overflow: 'hidden',
   },
   filterScroll: {
     gap: 6,
@@ -1047,8 +1159,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   filterPillActive: {
-    backgroundColor: `${colors.brand[600]}15`,
-    borderColor: colors.brand[600],
+    backgroundColor: '#E0F2FE',
+    borderColor: '#BAE6FD',
   },
   filterPillText: {
     fontSize: 11,
@@ -1059,20 +1171,49 @@ const styles = StyleSheet.create({
     color: colors.brand[700],
     fontWeight: '700',
   },
+  kpiGridCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 14,
+    overflow: 'hidden',
+  },
+  kpiGridRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  kpiGridCell: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  kpiGridVertDivider: {
+    width: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  kpiGridHorizDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
   kpiRibbon: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#F8FAFC',
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: colors.slate[100],
+    borderColor: '#E2E8F0',
   },
   kpiRibbonItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   kpiDivider: {
@@ -1081,15 +1222,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.slate[200],
   },
   kpiRibbonLabel: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '700',
     color: colors.slate[500],
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
     marginBottom: 2,
+    textAlign: 'center',
   },
   kpiRibbonVal: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '800',
+    textAlign: 'center',
   },
   tabBar: {
     flexDirection: 'row',
@@ -1103,18 +1246,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 9,
-    backgroundColor: colors.slate[50],
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: colors.slate[200],
   },
   tabActive: {
-    backgroundColor: colors.white,
-    borderColor: colors.brand[600],
-    shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
+    borderColor: '#BAE6FD',
   },
   tabText: {
     fontSize: 11,
@@ -1267,7 +1405,7 @@ const styles = StyleSheet.create({
     color: colors.slate[600],
   },
   interactiveTooltipCard: {
-    backgroundColor: colors.slate[900],
+    backgroundColor: '#0F172A',
     padding: 10,
     borderRadius: 10,
     marginBottom: 8,

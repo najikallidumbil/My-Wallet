@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   TextInput,
 } from 'react-native';
 import {
@@ -22,6 +23,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  SlidersHorizontal,
+  X,
+  RotateCcw,
 } from 'lucide-react-native';
 import { useWallet } from '../../context/WalletContext';
 import { colors } from '../../theme/colors';
@@ -33,7 +37,15 @@ import { Transaction } from '../../types';
 import { useResponsive } from '../../lib/useResponsive';
 import { FinanceAnalyticsSection } from '../../components/rn/analytics/FinanceAnalyticsSection';
 import { BudgetModal } from '../../components/rn/BudgetModal';
-import { PdfReportModal } from '../../components/rn/reports/PdfReportModal';
+import { FinancePdfExportModal } from '../../components/rn/reports/FinancePdfExportModal';
+import {
+  TransactionFilterModal,
+  TransactionFilterState,
+  DEFAULT_TRANSACTION_FILTERS,
+  getDateRangeBounds,
+  getDatePresetLabel,
+  getSortOptionLabel,
+} from '../../components/rn/TransactionFilterModal';
 
 interface FinanceScreenProps {
   onAddIncome: () => void;
@@ -61,8 +73,10 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
 
   const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [filters, setFilters] = useState<TransactionFilterState>(DEFAULT_TRANSACTION_FILTERS);
 
   const { totalIncome, totalExpense, availableCashBalance } = incomeExpenseSummary;
   const { totalBudget, totalSpent, remainingBudget, percentage: spentPercentage } = budgetSummary;
@@ -89,21 +103,239 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
     setSelectedBudgetMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
-  // Filtered transactions for Mode 1 (Mode 1 must only display income & expense)
+  const financeTransactionsCount = useMemo(
+    () => transactions.filter((t) => t.type === 'income' || t.type === 'expense').length,
+    [transactions]
+  );
+
+  const dateBounds = useMemo(
+    () =>
+      getDateRangeBounds(
+        filters.datePreset,
+        filters.customStartDate,
+        filters.customEndDate
+      ),
+    [filters.datePreset, filters.customStartDate, filters.customEndDate]
+  );
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.datePreset !== 'all_time') count += 1;
+    if (filters.categoryId) count += 1;
+    if (filters.subcategoryName) count += 1;
+    if (filters.accountId) count += 1;
+    if (filters.minAmount.trim() || filters.maxAmount.trim()) count += 1;
+    if (filters.sortBy !== 'newest') count += 1;
+    return count;
+  }, [filters]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = [];
+
+    if (filters.datePreset !== 'all_time') {
+      const label =
+        filters.datePreset === 'custom'
+          ? `${filters.customStartDate || '...'} to ${filters.customEndDate || '...'}`
+          : getDatePresetLabel(filters.datePreset);
+      chips.push({
+        key: 'date',
+        label,
+        onRemove: () =>
+          setFilters((prev) => ({
+            ...prev,
+            datePreset: 'all_time',
+            customStartDate: '',
+            customEndDate: '',
+          })),
+      });
+    }
+
+    if (filters.categoryId) {
+      const cat = categories.find((c) => c.id === filters.categoryId);
+      chips.push({
+        key: 'category',
+        label: cat?.name || 'Category',
+        onRemove: () =>
+          setFilters((prev) => ({ ...prev, categoryId: '', subcategoryName: '' })),
+      });
+    }
+
+    if (filters.subcategoryName) {
+      chips.push({
+        key: 'subcategory',
+        label: filters.subcategoryName,
+        onRemove: () => setFilters((prev) => ({ ...prev, subcategoryName: '' })),
+      });
+    }
+
+    if (filters.accountId) {
+      const acc = accounts.find((a) => a.id === filters.accountId);
+      chips.push({
+        key: 'account',
+        label: acc?.name || 'Account',
+        onRemove: () => setFilters((prev) => ({ ...prev, accountId: '' })),
+      });
+    }
+
+    if (filters.minAmount.trim() || filters.maxAmount.trim()) {
+      const minStr = filters.minAmount.trim() ? `₹${filters.minAmount.trim()}` : '₹0';
+      const maxStr = filters.maxAmount.trim() ? `₹${filters.maxAmount.trim()}` : 'Any';
+      chips.push({
+        key: 'amount',
+        label: `${minStr} – ${maxStr}`,
+        onRemove: () =>
+          setFilters((prev) => ({ ...prev, minAmount: '', maxAmount: '' })),
+      });
+    }
+
+    if (filters.sortBy !== 'newest') {
+      chips.push({
+        key: 'sort',
+        label: getSortOptionLabel(filters.sortBy),
+        onRemove: () => setFilters((prev) => ({ ...prev, sortBy: 'newest' })),
+      });
+    }
+
+    return chips;
+  }, [filters, categories, accounts]);
+
+  const pdfFilterLabels = useMemo(() => {
+    const labels: string[] = [];
+    if (filterType !== 'all') {
+      labels.push(filterType === 'income' ? 'Type: Income' : 'Type: Expense');
+    }
+    if (searchQuery.trim()) {
+      labels.push(`Search: "${searchQuery.trim()}"`);
+    }
+    activeFilterChips.forEach((chip) => labels.push(chip.label));
+    return labels;
+  }, [filterType, searchQuery, activeFilterChips]);
+
+  const handleResetAllFilters = () => {
+    setSearchQuery('');
+    setFilterType('all');
+    setFilters(DEFAULT_TRANSACTION_FILTERS);
+  };
+
+  // Filtered & sorted transactions for Mode 1 (Mode 1 must only display income & expense)
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
+    const minAmt = parseFloat(filters.minAmount);
+    const maxAmt = parseFloat(filters.maxAmount);
+    const q = searchQuery.trim().toLowerCase();
+
+    const list = transactions.filter((tx) => {
+      if (tx.type !== 'income' && tx.type !== 'expense') {
+        return false;
+      }
       if (filterType !== 'all' && tx.type !== filterType) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (dateBounds.startDate && tx.transactionDate < dateBounds.startDate) {
+        return false;
+      }
+      if (dateBounds.endDate && tx.transactionDate > dateBounds.endDate) {
+        return false;
+      }
+      if (filters.categoryId && tx.categoryId !== filters.categoryId) {
+        return false;
+      }
+      const cat = categories.find((c) => c.id === tx.categoryId);
+      const subName =
+        tx.subcategoryName ||
+        cat?.subcategories?.find((s) => s.id === tx.subcategoryId)?.name ||
+        '';
+      if (filters.subcategoryName && subName !== filters.subcategoryName) {
+        return false;
+      }
+      if (filters.accountId && tx.accountId !== filters.accountId) {
+        return false;
+      }
+      if (!isNaN(minAmt) && tx.amount < minAmt) {
+        return false;
+      }
+      if (!isNaN(maxAmt) && tx.amount > maxAmt) {
+        return false;
+      }
+      if (q) {
+        const acc = accounts.find((a) => a.id === tx.accountId);
+        const amountStr = String(tx.amount);
+        const formattedAmt = formatRupees(tx.amount).toLowerCase();
         const matchesTitle = tx.title.toLowerCase().includes(q);
         const matchesDesc = tx.description?.toLowerCase().includes(q);
-        return matchesTitle || matchesDesc;
+        const matchesCat = cat?.name.toLowerCase().includes(q);
+        const matchesSub = subName.toLowerCase().includes(q);
+        const matchesAcc = acc?.name.toLowerCase().includes(q);
+        const matchesAmt = amountStr.includes(q) || formattedAmt.includes(q);
+        return Boolean(
+          matchesTitle ||
+            matchesDesc ||
+            matchesCat ||
+            matchesSub ||
+            matchesAcc ||
+            matchesAmt
+        );
       }
       return true;
     });
-  }, [transactions, filterType, searchQuery]);
+
+    list.sort((a, b) => {
+      if (filters.sortBy === 'oldest') {
+        const dCmp = (a.transactionDate || '').localeCompare(b.transactionDate || '');
+        if (dCmp !== 0) return dCmp;
+        const tCmp = (a.transactionTime || '00:00').localeCompare(b.transactionTime || '00:00');
+        if (tCmp !== 0) return tCmp;
+        return (a.createdAt || '').localeCompare(b.createdAt || '');
+      }
+      if (filters.sortBy === 'highest_amount') {
+        if (b.amount !== a.amount) return b.amount - a.amount;
+        return (b.transactionDate || '').localeCompare(a.transactionDate || '');
+      }
+      if (filters.sortBy === 'lowest_amount') {
+        if (a.amount !== b.amount) return a.amount - b.amount;
+        return (b.transactionDate || '').localeCompare(a.transactionDate || '');
+      }
+      // Default: newest first
+      const dCmp = (b.transactionDate || '').localeCompare(a.transactionDate || '');
+      if (dCmp !== 0) return dCmp;
+      const tCmp = (b.transactionTime || '00:00').localeCompare(a.transactionTime || '00:00');
+      if (tCmp !== 0) return tCmp;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+
+    return list;
+  }, [
+    transactions,
+    categories,
+    accounts,
+    filterType,
+    searchQuery,
+    filters,
+    dateBounds,
+  ]);
+
+  const groupedTransactions = useMemo(() => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const yest = new Date(now);
+    yest.setDate(yest.getDate() - 1);
+    const yesterdayStr = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`;
+
+    const groups = new Map<string, typeof filteredTransactions>();
+    for (const tx of filteredTransactions) {
+      const key = tx.transactionDate || '';
+      const arr = groups.get(key) || [];
+      arr.push(tx);
+      groups.set(key, arr);
+    }
+
+    return Array.from(groups.entries()).map(([dateKey, items]) => {
+      let label = formatDate(dateKey);
+      if (dateKey === todayStr) label = 'Today';
+      else if (dateKey === yesterdayStr) label = 'Yesterday';
+      return { dateKey, label, items };
+    });
+  }, [filteredTransactions]);
 
   const getCategory = (id: string) => categories.find((c) => c.id === id);
   const getAccount = (id?: string) => accounts.find((a) => a.id === id);
@@ -121,54 +353,83 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
         {/* 1. Main Available Balance Card */}
         <View style={styles.mainBalanceCard}>
           <View style={styles.balanceHeader}>
-            <Text style={styles.balanceLabel}>AVAILABLE CASH BALANCE</Text>
-            <View style={styles.balancePill}>
-              <Wallet size={12} color={colors.income.text} />
-              <Text style={styles.balancePillText}>Physical Cash</Text>
-            </View>
+            <Wallet size={14} color="#BAE6FD" style={{ flexShrink: 0 }} />
+            <Text
+              style={styles.balanceLabel}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              AVAILABLE CASH BALANCE
+            </Text>
           </View>
           <Text
             style={[styles.balanceAmount, isNarrowMobile && styles.balanceAmountSmall]}
             numberOfLines={1}
             adjustsFontSizeToFit
+            minimumFontScale={0.65}
           >
             {formatRupees(availableCashBalance)}
           </Text>
-          <Text style={styles.balanceSubtitle}>
-            Opening Balance + Total Income - Total Expense
+          <Text style={styles.balanceSubtitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            Opening Balance + Income − Expense
           </Text>
         </View>
 
         {/* 2. Quick Action Buttons */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.incomeBtn]}
+        <View style={[styles.actionRow, isNarrowMobile && styles.actionRowNarrow]}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionBtn,
+              styles.incomeBtn,
+              isNarrowMobile && styles.actionBtnNarrow,
+              pressed && styles.actionBtnPressed,
+            ]}
             onPress={onAddIncome}
-            activeOpacity={0.8}
+            android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
           >
-            <PlusCircle size={18} color={colors.white} />
-            <Text style={styles.actionBtnText}>Add Income</Text>
-          </TouchableOpacity>
+            <PlusCircle size={isNarrowMobile ? 16 : 18} color={colors.white} style={{ flexShrink: 0 }} />
+            <Text
+              style={[styles.actionBtnText, isNarrowMobile && styles.actionBtnTextNarrow]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              Add Income
+            </Text>
+          </Pressable>
 
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.expenseBtn]}
+          <Pressable
+            style={({ pressed }) => [
+              styles.actionBtn,
+              styles.expenseBtn,
+              isNarrowMobile && styles.actionBtnNarrow,
+              pressed && styles.actionBtnPressed,
+            ]}
             onPress={onAddExpense}
-            activeOpacity={0.8}
+            android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
           >
-            <MinusCircle size={18} color={colors.white} />
-            <Text style={styles.actionBtnText}>Add Expense</Text>
-          </TouchableOpacity>
+            <MinusCircle size={isNarrowMobile ? 16 : 18} color={colors.white} style={{ flexShrink: 0 }} />
+            <Text
+              style={[styles.actionBtnText, isNarrowMobile && styles.actionBtnTextNarrow]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              Add Expense
+            </Text>
+          </Pressable>
         </View>
 
         {/* 3. Income & Expense Dual Metric Cards */}
-        <View style={isNarrowMobile ? styles.stackCol : styles.gridRow}>
+        <View style={[styles.gridRow, isNarrowMobile && styles.gridRowNarrow]}>
           <View style={styles.gridCol}>
             <MetricCard
               title="Total Income"
               amount={totalIncome}
               variant="income"
               subtitle="Money received"
-              icon={<TrendingUp size={16} color={colors.income.text} />}
+              icon={<TrendingUp size={14} color={colors.income.text} />}
             />
           </View>
           <View style={styles.gridCol}>
@@ -177,7 +438,7 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
               amount={totalExpense}
               variant="expense"
               subtitle="Money spent"
-              icon={<TrendingDown size={16} color={colors.expense.text} />}
+              icon={<TrendingDown size={14} color={colors.expense.text} />}
             />
           </View>
         </View>
@@ -187,36 +448,43 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
           <View style={styles.budgetEmptyCard}>
             <View style={styles.budgetEmptyHeader}>
               <View style={styles.budgetEmptyIcon}>
-                <Target size={22} color={colors.brand[600]} />
+                <Target size={14} color="#0369A1" />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.budgetEmptyTitle}>Set Your Monthly Budget</Text>
-                <Text style={styles.budgetEmptySub}>
-                  Set an expense target for {getMonthLabel(selectedBudgetMonth)} to track spending limits and get warnings.
+              <View style={styles.budgetEmptyTitleWrap}>
+                <Text style={styles.budgetEmptyTitle} numberOfLines={1}>
+                  Monthly Budget
+                </Text>
+                <Text style={styles.budgetEmptySub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                  Plan and control your spending
                 </Text>
               </View>
             </View>
 
-            <View style={styles.budgetEmptyActionRow}>
+            <View style={styles.budgetEmptyMonthRow}>
+              <Text style={styles.budgetMonthLabel} numberOfLines={1}>
+                Budget month
+              </Text>
               <View style={styles.budgetMonthPill}>
                 <TouchableOpacity onPress={handlePrevMonth} style={styles.monthPillBtn} activeOpacity={0.7}>
-                  <ChevronLeft size={16} color={colors.slate[600]} />
+                  <ChevronLeft size={15} color={colors.slate[600]} />
                 </TouchableOpacity>
-                <Text style={styles.monthPillText}>{getMonthLabel(selectedBudgetMonth)}</Text>
+                <Text style={styles.monthPillText} numberOfLines={1}>
+                  {getMonthLabel(selectedBudgetMonth)}
+                </Text>
                 <TouchableOpacity onPress={handleNextMonth} style={styles.monthPillBtn} activeOpacity={0.7}>
-                  <ChevronRight size={16} color={colors.slate[600]} />
+                  <ChevronRight size={15} color={colors.slate[600]} />
                 </TouchableOpacity>
               </View>
-
-              <TouchableOpacity
-                style={styles.setBudgetBtn}
-                onPress={() => setIsBudgetModalOpen(true)}
-                activeOpacity={0.8}
-              >
-                <Target size={15} color={colors.white} />
-                <Text style={styles.setBudgetBtnText}>Set Monthly Budget</Text>
-              </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              style={styles.setBudgetBtn}
+              onPress={() => setIsBudgetModalOpen(true)}
+              activeOpacity={0.8}
+            >
+              <Target size={15} color={colors.white} />
+              <Text style={styles.setBudgetBtnText}>Set Monthly Budget</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.budgetCard}>
@@ -269,17 +537,24 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
             {/* 4 Values: Monthly Budget, Total Expenses, Remaining Budget, Percentage Used */}
             <View style={styles.budgetMetricsRow}>
               <View style={styles.budgetMetricItem}>
-                <Text style={styles.budgetMetricLabel}>Monthly Budget</Text>
-                <Text style={styles.budgetMetricVal}>{formatRupees(totalBudget)}</Text>
+                <Text style={styles.budgetMetricLabel} numberOfLines={1}>Monthly Budget</Text>
+                <Text style={styles.budgetMetricVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {formatRupees(totalBudget)}
+                </Text>
               </View>
               <View style={styles.budgetMetricItem}>
-                <Text style={styles.budgetMetricLabel}>Total Expenses</Text>
-                <Text style={[styles.budgetMetricVal, { color: colors.expense.text }]}>
+                <Text style={styles.budgetMetricLabel} numberOfLines={1}>Total Expenses</Text>
+                <Text
+                  style={[styles.budgetMetricVal, { color: colors.expense.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
                   {formatRupees(totalSpent)}
                 </Text>
               </View>
               <View style={styles.budgetMetricItem}>
-                <Text style={styles.budgetMetricLabel}>Remaining</Text>
+                <Text style={styles.budgetMetricLabel} numberOfLines={1}>Remaining</Text>
                 <Text
                   style={[
                     styles.budgetMetricVal,
@@ -340,28 +615,93 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
           availableCashBalance={availableCashBalance}
         />
 
-        {/* 6. Filter & Search Bar */}
+        {/* 6. Transactions Header, PDF Export, Search & Filter Tabs */}
         <View style={styles.filterSection}>
-          <View style={styles.searchRow}>
-            <View style={styles.searchBox}>
-              <Search size={16} color={colors.slate[400]} />
-              <TextInput
-                placeholder="Search transactions..."
-                placeholderTextColor={colors.slate[400]}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                style={styles.searchInput}
-              />
-            </View>
+          <View style={styles.txHeaderRow}>
+            <Text style={styles.sectionTitle} numberOfLines={1}>
+              Transactions ({filteredTransactions.length})
+            </Text>
             <TouchableOpacity
               style={styles.pdfExportBtn}
               onPress={() => setIsPdfModalOpen(true)}
               activeOpacity={0.8}
             >
-              <Download size={14} color={colors.white} strokeWidth={2.4} />
+              <Download size={13} color={colors.white} strokeWidth={2.4} />
               <Text style={styles.pdfExportText}>PDF</Text>
             </TouchableOpacity>
           </View>
+
+          <View style={styles.searchRow}>
+            <View style={styles.searchBox}>
+              <Search size={15} color="#64748B" style={{ flexShrink: 0 }} />
+              <TextInput
+                placeholder="Search title, category, amount, account..."
+                placeholderTextColor="#64748B"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                style={styles.searchInput}
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setSearchQuery('')}
+                  style={styles.clearSearchBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Clear search"
+                >
+                  <X size={14} color="#64748B" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.filterIconBtn,
+                activeFilterCount > 0 && styles.filterIconBtnActive,
+              ]}
+              onPress={() => setIsFilterModalOpen(true)}
+              activeOpacity={0.75}
+              accessibilityLabel="Filter and sort transactions"
+            >
+              <SlidersHorizontal
+                size={17}
+                color={activeFilterCount > 0 ? colors.brand[700] : colors.slate[600]}
+              />
+              {activeFilterCount > 0 && (
+                <View style={styles.filterCountBadge}>
+                  <Text style={styles.filterCountBadgeText}>{activeFilterCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {activeFilterChips.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.activeChipsRow}
+            >
+              {activeFilterChips.map((chip) => (
+                <TouchableOpacity
+                  key={chip.key}
+                  style={styles.activeChip}
+                  onPress={chip.onRemove}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.activeChipText}>{chip.label}</Text>
+                  <X size={12} color={colors.brand[700]} />
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                style={styles.clearAllChip}
+                onPress={handleResetAllFilters}
+                activeOpacity={0.75}
+              >
+                <RotateCcw size={11} color={colors.slate[600]} />
+                <Text style={styles.clearAllChipText}>Clear All</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
 
           <View style={styles.filterTabs}>
             <TouchableOpacity
@@ -373,8 +713,9 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
                   styles.filterTabText,
                   filterType === 'all' && styles.filterTabTextActive,
                 ]}
+                numberOfLines={1}
               >
-                All ({transactions.length})
+                All ({financeTransactionsCount})
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -386,6 +727,7 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
                   styles.filterTabText,
                   filterType === 'income' && styles.filterTabTextActive,
                 ]}
+                numberOfLines={1}
               >
                 Income
               </Text>
@@ -399,6 +741,7 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
                   styles.filterTabText,
                   filterType === 'expense' && styles.filterTabTextActive,
                 ]}
+                numberOfLines={1}
               >
                 Expense
               </Text>
@@ -406,83 +749,115 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
           </View>
         </View>
 
-        {/* 7. Recent Transactions List */}
+        {/* 7. Date-Grouped Transactions List */}
         <View style={styles.txListContainer}>
-          <Text style={styles.sectionTitle}>
-            Transactions ({filteredTransactions.length})
-          </Text>
-
           {filteredTransactions.length === 0 ? (
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>
-                {transactions.length === 0
-                  ? 'No transactions recorded yet. Tap "Add Income" or "Add Expense" to get started.'
-                  : 'No transactions matched your active filters.'}
+              <Search size={24} color={colors.slate[300]} />
+              <Text style={styles.emptyTitle}>
+                {financeTransactionsCount === 0
+                  ? 'No transactions yet'
+                  : 'No matching transactions'}
               </Text>
+              <Text style={styles.emptyText}>
+                {financeTransactionsCount === 0
+                  ? 'Tap "Add Income" or "Add Expense" above to record your first transaction.'
+                  : 'Try adjusting your search query or active filters.'}
+              </Text>
+              {financeTransactionsCount > 0 &&
+                (searchQuery.trim().length > 0 ||
+                  activeFilterCount > 0 ||
+                  filterType !== 'all') && (
+                  <TouchableOpacity
+                    style={styles.emptyResetBtn}
+                    onPress={handleResetAllFilters}
+                    activeOpacity={0.75}
+                  >
+                    <RotateCcw size={13} color={colors.brand[700]} />
+                    <Text style={styles.emptyResetBtnText}>Clear Search & Filters</Text>
+                  </TouchableOpacity>
+                )}
             </View>
           ) : (
-            filteredTransactions.map((tx) => {
-              const isInc = tx.type === 'income';
-              const cat = getCategory(tx.categoryId);
-              const acc = getAccount(tx.accountId);
+            groupedTransactions.map((group) => (
+              <View key={group.dateKey} style={styles.dateGroup}>
+                <Text style={styles.dateGroupHeader}>{group.label}</Text>
+                {group.items.map((tx) => {
+                  const isInc = tx.type === 'income';
+                  const cat = getCategory(tx.categoryId);
+                  const acc = getAccount(tx.accountId);
 
-              return (
-                <TouchableOpacity
-                  key={tx.id}
-                  style={styles.txItem}
-                  onPress={() => onSelectTransaction(tx)}
-                  activeOpacity={0.7}
-                >
-                  <View style={styles.txLeft}>
-                    <View
-                      style={[
-                        styles.txIconBox,
-                        { backgroundColor: cat?.color ? `${cat.color}15` : colors.slate[100] },
-                      ]}
+                  return (
+                    <TouchableOpacity
+                      key={tx.id}
+                      style={styles.txItem}
+                      onPress={() => onSelectTransaction(tx)}
+                      activeOpacity={0.7}
                     >
-                      <CategoryIcon
-                        name={cat?.icon}
-                        size={18}
-                        color={cat?.color || colors.slate[600]}
-                      />
-                    </View>
-                    <View style={styles.txInfo}>
-                      <Text style={styles.txTitle} numberOfLines={1}>
-                        {tx.title}
-                      </Text>
-                      <View style={styles.txMeta}>
-                        <Text style={styles.txDate}>{formatDate(tx.transactionDate)}</Text>
-                        {tx.transactionTime && (
-                          <Text style={styles.txMetaDot}>• {tx.transactionTime}</Text>
-                        )}
-                        {cat && (
-                          <Text style={styles.txMetaDot} numberOfLines={1}>
-                            • {cat.name}{tx.subcategoryName ? ` • ${tx.subcategoryName}` : ''}
+                      <View style={styles.txLeft}>
+                        <View
+                          style={[
+                            styles.txIconBox,
+                            {
+                              backgroundColor: cat?.color
+                                ? `${cat.color}15`
+                                : isInc
+                                ? '#ECFDF5'
+                                : '#FFF1F2',
+                            },
+                          ]}
+                        >
+                          <CategoryIcon
+                            name={cat?.icon}
+                            size={17}
+                            color={cat?.color || (isInc ? '#047857' : '#BE123C')}
+                          />
+                        </View>
+                        <View style={styles.txInfo}>
+                          <Text style={styles.txTitle} numberOfLines={1}>
+                            {tx.title}
                           </Text>
-                        )}
-                        {acc && <Text style={styles.txMetaDot}>• {acc.name}</Text>}
-                        {tx.attachments && tx.attachments.length > 0 && (
-                          <View style={styles.attachPill}>
-                            <Paperclip size={10} color={colors.slate[500]} />
-                            <Text style={styles.attachText}>{tx.attachments.length}</Text>
+                          <View style={styles.txMeta}>
+                            {cat && (
+                              <Text style={styles.txMetaText} numberOfLines={1}>
+                                {cat.name}
+                                {tx.subcategoryName ? ` • ${tx.subcategoryName}` : ''}
+                              </Text>
+                            )}
+                            {tx.transactionTime && (
+                              <Text style={styles.txMetaText}>• {tx.transactionTime}</Text>
+                            )}
+                            {acc && (
+                              <Text style={styles.txMetaText} numberOfLines={1}>
+                                • {acc.name}
+                              </Text>
+                            )}
+                            {tx.attachments && tx.attachments.length > 0 && (
+                              <View style={styles.attachPill}>
+                                <Paperclip size={10} color="#64748B" />
+                                <Text style={styles.attachText}>{tx.attachments.length}</Text>
+                              </View>
+                            )}
                           </View>
-                        )}
+                        </View>
                       </View>
-                    </View>
-                  </View>
 
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      isInc ? styles.txAmountIncome : styles.txAmountExpense,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {isInc ? '+' : '-'} {formatRupees(tx.amount)}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })
+                      <Text
+                        style={[
+                          styles.txAmount,
+                          isInc ? styles.txAmountIncome : styles.txAmountExpense,
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        {isInc ? '+' : '-'}{formatRupees(tx.amount)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ))
           )}
         </View>
       </View>
@@ -493,10 +868,28 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
         initialMonth={selectedBudgetMonth}
       />
 
-      <PdfReportModal
+      <FinancePdfExportModal
         visible={isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}
-        initialReportType="complete"
+        filteredContext={
+          pdfFilterLabels.length > 0
+            ? {
+                transactions: filteredTransactions,
+                startDate: dateBounds.startDate,
+                endDate: dateBounds.endDate,
+                filterLabels: pdfFilterLabels,
+              }
+            : null
+        }
+      />
+
+      <TransactionFilterModal
+        visible={isFilterModalOpen}
+        filters={filters}
+        categories={categories}
+        accounts={accounts}
+        onApply={setFilters}
+        onClose={() => setIsFilterModalOpen(false)}
       />
     </ScrollView>
   );
@@ -505,10 +898,10 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.background,
   },
   content: {
-    paddingBottom: 90,
+    paddingBottom: 108,
   },
   contentWide: {
     alignItems: 'center',
@@ -523,77 +916,70 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   mainBalanceCard: {
-    backgroundColor: colors.white,
+    backgroundColor: '#075985',
     borderRadius: 24,
-    padding: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    borderColor: '#075985',
   },
   balanceHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    flexWrap: 'wrap',
+    marginBottom: 4,
     gap: 6,
   },
   balanceLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
-    color: colors.slate[500],
-    letterSpacing: 0.5,
-  },
-  balancePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.income.bg,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    gap: 4,
-  },
-  balancePillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.income.text,
+    color: '#BAE6FD',
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
   balanceAmount: {
-    fontSize: 32,
+    fontSize: 30,
+    lineHeight: 36,
     fontWeight: '900',
-    color: colors.slate[900],
-    letterSpacing: -1,
+    color: colors.white,
+    letterSpacing: -0.8,
   },
   balanceAmountSmall: {
     fontSize: 24,
+    lineHeight: 29,
   },
   balanceSubtitle: {
     fontSize: 11,
-    color: colors.slate[400],
-    marginTop: 6,
+    color: '#BAE6FD',
+    marginTop: 3,
     fontWeight: '500',
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'stretch',
+    gap: 10,
+  },
+  actionRowNarrow: {
+    gap: 8,
   },
   actionBtn: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 16,
-    gap: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    gap: 7,
+  },
+  actionBtnNarrow: {
+    paddingHorizontal: 8,
+    gap: 5,
+  },
+  actionBtnPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.985 }],
   },
   incomeBtn: {
     backgroundColor: colors.income.solid,
@@ -605,13 +991,21 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 14,
     fontWeight: '800',
+    flexShrink: 1,
+  },
+  actionBtnTextNarrow: {
+    fontSize: 13,
   },
   stackCol: {
     gap: 12,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'stretch',
+    gap: 10,
+  },
+  gridRowNarrow: {
+    gap: 8,
   },
   chartGrid2Col: {
     flexDirection: 'row',
@@ -619,57 +1013,68 @@ const styles = StyleSheet.create({
   },
   gridCol: {
     flex: 1,
+    minWidth: 0,
   },
   budgetEmptyCard: {
     backgroundColor: colors.white,
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: 16,
+    padding: 12,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    borderStyle: 'dashed',
-    gap: 14,
+    borderColor: '#E2E8F0',
+    gap: 10,
   },
   budgetEmptyHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
+    alignItems: 'center',
+    gap: 10,
   },
   budgetEmptyIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: colors.brand[50],
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: '#E0F2FE',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  budgetEmptyTitleWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   budgetEmptyTitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
     color: colors.slate[900],
   },
   budgetEmptySub: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: colors.slate[500],
-    lineHeight: 16,
-    marginTop: 2,
+    lineHeight: 15,
+    marginTop: 1,
   },
-  budgetEmptyActionRow: {
+  budgetEmptyMonthRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    flexWrap: 'wrap',
+    gap: 8,
+  },
+  budgetMonthLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.slate[600],
+    flexShrink: 1,
   },
   budgetMonthPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 10,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    paddingHorizontal: 2,
+    paddingVertical: 1,
+    flexShrink: 0,
   },
   monthPillBtn: {
-    padding: 6,
+    padding: 5,
   },
   monthPillText: {
     fontSize: 12,
@@ -678,17 +1083,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   setBudgetBtn: {
+    width: '100%',
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.brand[600],
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: 12,
     gap: 6,
   },
   setBudgetBtnText: {
     color: colors.white,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   budgetMonthControl: {
@@ -710,14 +1118,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#F8FAFC',
     borderRadius: 12,
-    padding: 10,
-    marginBottom: 10,
+    padding: 8,
+    marginBottom: 8,
+    gap: 4,
   },
   budgetMetricItem: {
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   budgetMetricLabel: {
     fontSize: 10,
@@ -762,16 +1172,16 @@ const styles = StyleSheet.create({
   },
   budgetCard: {
     backgroundColor: colors.white,
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: 16,
+    padding: 12,
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#E2E8F0',
   },
   budgetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 8,
     flexWrap: 'wrap',
     gap: 6,
   },
@@ -826,39 +1236,39 @@ const styles = StyleSheet.create({
   filterSection: {
     gap: 10,
   },
-  searchRow: {
+  txHeaderRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
   pdfExportBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     backgroundColor: colors.brand[600],
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 14,
-    shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
+    paddingHorizontal: 11,
+    height: 34,
+    borderRadius: 10,
     flexShrink: 0,
   },
   pdfExportText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: colors.white,
   },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   searchBox: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 12,
     paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: colors.slate[200],
@@ -871,9 +1281,103 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.slate[900],
   },
+  clearSearchBtn: {
+    padding: 4,
+    borderRadius: 10,
+    backgroundColor: colors.slate[100],
+    flexShrink: 0,
+  },
+  filterIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    position: 'relative',
+  },
+  filterIconBtnActive: {
+    backgroundColor: colors.brand[50],
+    borderColor: colors.brand[300],
+  },
+  filterCountBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: colors.brand[600],
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  filterCountBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.white,
+  },
+  activeChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 2,
+  },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.brand[50],
+    borderWidth: 1,
+    borderColor: colors.brand[200],
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  activeChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.brand[700],
+  },
+  clearAllChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.slate[100],
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  clearAllChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.slate[600],
+  },
+  emptyResetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.brand[50],
+    borderWidth: 1,
+    borderColor: colors.brand[200],
+  },
+  emptyResetBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.brand[700],
+  },
   filterTabs: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[200],
+    backgroundColor: '#F1F5F9',
     borderRadius: 12,
     padding: 3,
     gap: 2,
@@ -885,59 +1389,69 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   filterTabActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   filterTabText: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.slate[600],
+    color: '#475569',
   },
   filterTabTextActive: {
     fontWeight: '800',
-    color: colors.slate[900],
+    color: '#0369A1',
   },
   txListContainer: {
-    gap: 10,
+    gap: 12,
+  },
+  dateGroup: {
+    gap: 8,
+  },
+  dateGroupHeader: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginTop: 2,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     color: colors.slate[900],
+    flexShrink: 1,
   },
   emptyContainer: {
     backgroundColor: colors.white,
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.slate[200],
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 4,
   },
   emptyText: {
     fontSize: 12,
-    color: colors.slate[400],
+    color: '#64748B',
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 17,
   },
   txItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: 12,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: colors.slate[100],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-    elevation: 1,
+    borderColor: colors.slate[200],
     gap: 8,
   },
   txLeft: {
@@ -945,21 +1459,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flex: 1,
+    minWidth: 0,
   },
   txIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   txInfo: {
     flex: 1,
+    minWidth: 0,
   },
   txTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.slate[800],
+    color: '#0F172A',
   },
   txMeta: {
     flexDirection: 'row',
@@ -968,32 +1485,30 @@ const styles = StyleSheet.create({
     marginTop: 2,
     flexWrap: 'wrap',
   },
-  txDate: {
-    fontSize: 10,
-    color: colors.slate[400],
+  txMetaText: {
+    fontSize: 10.5,
+    color: '#64748B',
     fontWeight: '500',
-  },
-  txMetaDot: {
-    fontSize: 10,
-    color: colors.slate[400],
   },
   attachPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 6,
     gap: 2,
   },
   attachText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '700',
-    color: colors.slate[600],
+    color: '#475569',
   },
   txAmount: {
     fontSize: 14,
     fontWeight: '800',
+    flexShrink: 0,
+    maxWidth: '38%',
   },
   txAmountIncome: {
     color: colors.income.text,

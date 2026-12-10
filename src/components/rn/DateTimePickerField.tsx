@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
   Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { Calendar, Clock, ChevronDown, Check, X } from 'lucide-react-native';
 import DateTimePicker, {
@@ -86,6 +87,8 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
   disabled = false,
 }) => {
   // iOS & Web fallback modal state
+  const { width: windowWidth } = useWindowDimensions();
+  const isCompact = windowWidth < 360;
   const [iosModalVisible, setIosModalVisible] = useState(false);
   const [iosMode, setIosMode] = useState<'date' | 'time'>('date');
   const [tempDate, setTempDate] = useState<Date>(() => parseLocalDate(date, time));
@@ -191,7 +194,7 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
       {!!label && <Text style={styles.label}>{label}</Text>}
 
       {/* ONE Single-Line Combined Field */}
-      <View style={[styles.fieldRow, disabled && styles.fieldDisabled]}>
+      <View style={[styles.fieldRow, iosModalVisible && styles.fieldFocused, disabled && styles.fieldDisabled]}>
         {/* Date Segment */}
         <TouchableOpacity
           style={styles.segment}
@@ -199,14 +202,14 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
           activeOpacity={0.7}
           disabled={disabled}
         >
-          <Calendar size={14} color={colors.brand[600]} style={styles.segmentIcon} />
-          <Text style={styles.dateText} numberOfLines={1}>
+          <Calendar size={14} color="#64748B" style={styles.segmentIcon} />
+          <Text style={[styles.dateText, isCompact && styles.compactText]} numberOfLines={1}>
             {formatDisplayDate(date)}
           </Text>
         </TouchableOpacity>
 
         {/* Small Vertical Divider */}
-        <View style={styles.divider} />
+        <View style={[styles.divider, isCompact && styles.dividerCompact]} />
 
         {/* Time Segment */}
         <TouchableOpacity
@@ -215,8 +218,8 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
           activeOpacity={0.7}
           disabled={disabled}
         >
-          <Clock size={14} color={colors.brand[600]} style={styles.segmentIcon} />
-          <Text style={styles.timeText} numberOfLines={1}>
+          <Clock size={14} color="#64748B" style={styles.segmentIcon} />
+          <Text style={[styles.timeText, isCompact && styles.compactText]} numberOfLines={1}>
             {formatTime(time) || '12:00 PM'}
           </Text>
         </TouchableOpacity>
@@ -228,7 +231,7 @@ export const DateTimePickerField: React.FC<DateTimePickerFieldProps> = ({
           activeOpacity={0.7}
           disabled={disabled}
         >
-          <ChevronDown size={14} color={colors.slate[400]} />
+          <ChevronDown size={14} color="#64748B" />
         </TouchableOpacity>
       </View>
 
@@ -289,13 +292,16 @@ const styles = StyleSheet.create({
   fieldRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 10,
     paddingVertical: 9,
     minHeight: 46,
+  },
+  fieldFocused: {
+    borderColor: '#0284C7',
   },
   fieldDisabled: {
     opacity: 0.6,
@@ -313,7 +319,7 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.slate[800],
+    color: '#0F172A',
     flexShrink: 1,
   },
   divider: {
@@ -322,10 +328,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.slate[300],
     marginHorizontal: 8,
   },
+  dividerCompact: {
+    marginHorizontal: 5,
+  },
+  compactText: {
+    fontSize: 12,
+  },
   timeText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.slate[800],
+    color: '#0F172A',
     flexShrink: 1,
   },
   chevronBox: {

@@ -54,6 +54,7 @@ import { AnalyticsTransactionModal } from '../../components/rn/analytics/Analyti
 import { CustomDateRangeModal } from '../../components/rn/analytics/CustomDateRangeModal';
 import { TransactionDetailsModal } from '../../components/rn/TransactionDetailsModal';
 import { PdfReportModal } from '../../components/rn/reports/PdfReportModal';
+import { AccountDetailsModal } from '../../components/rn/AccountDetailsModal';
 
 interface OverviewScreenProps {
   onOpenTransfer: () => void;
@@ -109,6 +110,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   } | null>(null);
 
   const [inspectTx, setInspectTx] = useState<Transaction | null>(null);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
 
   // Resolve active date range & comparison range
   const dateRange = useMemo(() => {
@@ -164,13 +166,13 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const getAccountIcon = (type: string) => {
     switch (type) {
       case 'bank':
-        return <Building2 size={16} color="#3b82f6" />;
+        return <Building2 size={16} color={colors.brand[600]} />;
       case 'upi':
-        return <Smartphone size={16} color="#6366f1" />;
+        return <Smartphone size={16} color={colors.overview.solid} />;
       case 'cash':
-        return <Banknote size={16} color="#10b981" />;
+        return <Banknote size={16} color={colors.income.solid} />;
       default:
-        return <Landmark size={16} color="#64748b" />;
+        return <Landmark size={16} color={colors.slate[500]} />;
     }
   };
 
@@ -253,10 +255,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                 <Wallet size={14} color={colors.slate[500]} />
                 <Text style={styles.kpiMainLabel}>TOTAL BALANCE</Text>
               </View>
-              <Text style={styles.kpiMainAmount} numberOfLines={1}>
+              <Text style={styles.kpiMainAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {formatRupees(actualCashBalance)}
               </Text>
-              <Text style={styles.kpiMainSub}>Cash & Bank Liquid Capital</Text>
+              <Text style={styles.kpiMainSub} numberOfLines={2}>Cash & Bank Liquid Capital</Text>
             </View>
 
             <View style={styles.kpiDividerVert} />
@@ -272,12 +274,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                   { color: kpis.netSavings >= 0 ? colors.income.text : colors.expense.text },
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
               >
                 {kpis.netSavings >= 0 ? '+' : ''}
                 {formatRupees(kpis.netSavings)}
               </Text>
               <View style={styles.savingsRatePill}>
-                <Text style={styles.savingsRateText}>{kpis.savingsRate}% Savings Rate</Text>
+                <Text style={styles.savingsRateText} numberOfLines={1}>{kpis.savingsRate}% Savings Rate</Text>
               </View>
             </View>
           </View>
@@ -288,9 +292,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             <View style={styles.kpiTile}>
               <View style={styles.kpiTileHeader}>
                 <View style={[styles.kpiTileDot, { backgroundColor: colors.income.solid }]} />
-                <Text style={styles.kpiTileLabel}>Total Income</Text>
+                <Text style={styles.kpiTileLabel} numberOfLines={1}>Total Income</Text>
               </View>
-              <Text style={[styles.kpiTileAmount, { color: colors.income.text }]} numberOfLines={1}>
+              <Text
+                style={[styles.kpiTileAmount, { color: colors.income.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 +{formatRupees(kpis.totalIncome)}
               </Text>
               <View style={styles.momBadgeRow}>
@@ -326,9 +335,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             <View style={styles.kpiTile}>
               <View style={styles.kpiTileHeader}>
                 <View style={[styles.kpiTileDot, { backgroundColor: colors.expense.solid }]} />
-                <Text style={styles.kpiTileLabel}>Total Expenses</Text>
+                <Text style={styles.kpiTileLabel} numberOfLines={1}>Total Expenses</Text>
               </View>
-              <Text style={[styles.kpiTileAmount, { color: colors.expense.text }]} numberOfLines={1}>
+              <Text
+                style={[styles.kpiTileAmount, { color: colors.expense.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 -{formatRupees(kpis.totalExpenses)}
               </Text>
               <View style={styles.momBadgeRow}>
@@ -436,9 +450,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           <View style={styles.netWorthHeader}>
             <View style={styles.netWorthTitleRow}>
               <View style={styles.netWorthIconBox}>
-                <Scale size={20} color={colors.overview.text} />
+                <Scale size={18} color={colors.overview.text} />
               </View>
-              <View>
+              <View style={styles.netWorthTextWrap}>
                 <Text style={styles.netWorthLabel}>TOTAL NET WORTH</Text>
                 <Text style={styles.netWorthSubtitle}>Finance + Khata Combined Position</Text>
               </View>
@@ -497,7 +511,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
               <View style={styles.khataHeaderIconBox}>
                 <BookOpen size={18} color={colors.brand[600]} />
               </View>
-              <View>
+              <View style={styles.khataHeaderTextWrap}>
                 <Text style={styles.sectionTitle}>Recent Khata Activity</Text>
                 <Text style={styles.sectionSub}>Recent credit, debt & repayments</Text>
               </View>
@@ -523,28 +537,38 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             </View>
           ) : (
             <View style={styles.khataList}>
-              {recentKhataActivity.map((record) => {
+              {recentKhataActivity.map((record, idx) => {
                 const isCredit = record.type === 'credit';
+                const isSettled = record.status === 'settled';
+                const isLast = idx === recentKhataActivity.length - 1;
                 return (
-                  <View key={record.id} style={styles.khataItem}>
+                  <View key={record.id} style={[styles.khataItem, isLast && styles.khataItemLast]}>
                     <View style={styles.khataItemLeft}>
                       <View
                         style={[
                           styles.khataItemIconBox,
-                          { backgroundColor: isCredit ? colors.receivable.bg : colors.payable.bg },
+                          {
+                            backgroundColor: isSettled
+                              ? colors.income.bg
+                              : isCredit
+                              ? colors.receivable.bg
+                              : colors.payable.bg,
+                          },
                         ]}
                       >
-                        {isCredit ? (
-                          <ArrowDownLeft size={16} color={colors.receivable.text} />
+                        {isSettled ? (
+                          <ArrowDownLeft size={16} color={colors.income.text} />
+                        ) : isCredit ? (
+                          <ArrowUpRight size={16} color={colors.receivable.text} />
                         ) : (
-                          <ArrowUpRight size={16} color={colors.payable.text} />
+                          <ArrowDownLeft size={16} color={colors.payable.text} />
                         )}
                       </View>
                       <View style={styles.khataItemInfo}>
                         <Text style={styles.khataItemName} numberOfLines={1}>
                           {record.counterpartName}
                         </Text>
-                        <Text style={styles.khataItemDate}>
+                        <Text style={styles.khataItemDate} numberOfLines={1}>
                           {formatDate(record.transactionDate || record.createdAt)}
                           {record.dueDate ? ` • Due: ${formatDate(record.dueDate)}` : ''}
                         </Text>
@@ -555,10 +579,17 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                       <Text
                         style={[
                           styles.khataItemAmount,
-                          { color: isCredit ? colors.receivable.text : colors.payable.text },
+                          {
+                            color: isSettled
+                              ? colors.income.text
+                              : isCredit
+                              ? colors.receivable.text
+                              : colors.payable.text,
+                          },
                         ]}
+                        numberOfLines={1}
                       >
-                        {isCredit ? '+' : '-'} {formatRupees(record.remainingAmount || record.originalAmount)}
+                        {isCredit ? '+' : '-'}{formatRupees(record.remainingAmount || record.originalAmount)}
                       </Text>
                       <View
                         style={[
@@ -647,24 +678,34 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                 activeOpacity={0.8}
               >
                 <Plus size={13} color={colors.white} />
-                <Text style={styles.addAccountBtnText}>Account</Text>
+                <Text style={styles.addAccountBtnText}>Add Account</Text>
               </TouchableOpacity>
             </View>
           </View>
 
           <View style={styles.accountsGrid}>
             {accounts.map((acc) => (
-              <View key={acc.id} style={styles.accountItem}>
+              <TouchableOpacity
+                key={acc.id}
+                style={[styles.accountItem, isWide && styles.accountItemWide]}
+                onPress={() => setSelectedAccountId(acc.id)}
+                activeOpacity={0.75}
+              >
                 <View style={styles.accountIconBox}>{getAccountIcon(acc.type)}</View>
                 <View style={styles.accountInfo}>
-                  <Text style={styles.accountName} numberOfLines={1}>
+                  <Text style={styles.accountName} numberOfLines={2}>
                     {acc.name}
                   </Text>
-                  <Text style={styles.accountBalance}>
+                  <Text
+                    style={styles.accountBalance}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
                     {formatRupees(acc.currentBalance || 0)}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             ))}
           </View>
         </View>
@@ -677,6 +718,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         initialStartDate={dateRange.startDate}
         initialEndDate={dateRange.endDate}
         onApply={handleApplyCustomRange}
+      />
+
+      {/* Account Details, Edit, History & Safe Delete Modal */}
+      <AccountDetailsModal
+        visible={!!selectedAccountId}
+        accountId={selectedAccountId}
+        onClose={() => setSelectedAccountId(null)}
+        onOpenTransfer={onOpenTransfer}
       />
 
       {/* Filtered Category Transactions Modal */}
@@ -722,10 +771,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.background,
   },
   content: {
-    paddingBottom: 40,
+    paddingBottom: 104,
   },
   contentWide: {
     alignItems: 'center',
@@ -785,11 +834,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 10,
-    shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
   },
   downloadPdfTriggerText: {
     fontSize: 11,
@@ -815,15 +859,10 @@ const styles = StyleSheet.create({
   pdfBannerCard: {
     backgroundColor: colors.white,
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+    padding: 14,
+    marginBottom: 14,
     borderWidth: 1,
-    borderColor: colors.brand[100],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: colors.slate[200],
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -836,20 +875,21 @@ const styles = StyleSheet.create({
   },
   pdfBannerLeft: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 12,
     flex: 1,
     minWidth: 0,
   },
   pdfBannerIconBox: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 12,
     backgroundColor: colors.brand[50],
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.brand[100],
+    flexShrink: 0,
   },
   pdfBannerTitle: {
     fontSize: 14,
@@ -858,23 +898,24 @@ const styles = StyleSheet.create({
   },
   pdfBannerSub: {
     fontSize: 11,
+    lineHeight: 15,
     color: colors.slate[500],
     marginTop: 2,
   },
   pdfBannerTags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 6,
+    gap: 6,
+    marginTop: 8,
   },
   pdfBannerTag: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '600',
     color: colors.brand[700],
     backgroundColor: colors.brand[50],
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   pdfBannerBtn: {
     backgroundColor: colors.brand[600],
@@ -905,29 +946,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   filterChip: {
-    backgroundColor: colors.white,
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: 'transparent',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 12,
   },
   filterChipActive: {
-    backgroundColor: colors.slate[900],
-    borderColor: colors.slate[900],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
+    backgroundColor: '#E0F2FE',
+    borderColor: '#BAE6FD',
   },
   filterChipText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[600],
+    color: '#475569',
   },
   filterChipTextActive: {
-    color: colors.white,
+    color: '#0369A1',
   },
   kpiDashboardCard: {
     backgroundColor: colors.white,
@@ -935,53 +971,51 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
     marginBottom: 14,
   },
   kpiTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: colors.slate[100],
-    flexWrap: 'wrap',
     gap: 8,
   },
   kpiMainBox: {
     flex: 1,
-    minWidth: 120,
+    minWidth: 0,
+    justifyContent: 'flex-start',
   },
   kpiDividerVert: {
     width: 1,
-    height: 48,
+    alignSelf: 'stretch',
     backgroundColor: colors.slate[100],
-    marginHorizontal: 8,
+    marginHorizontal: 4,
   },
   kpiHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: 18,
     marginBottom: 4,
   },
   kpiMainLabel: {
     fontSize: 9,
     fontWeight: '800',
-    color: colors.slate[400],
+    color: colors.slate[500],
     letterSpacing: 0.6,
   },
   kpiMainAmount: {
     fontSize: 20,
+    lineHeight: 26,
+    minHeight: 26,
     fontWeight: '900',
     color: colors.slate[900],
     letterSpacing: -0.4,
   },
   kpiMainSub: {
     fontSize: 10,
-    color: colors.slate[400],
+    color: colors.slate[500],
     marginTop: 2,
   },
   savingsRatePill: {
@@ -999,24 +1033,26 @@ const styles = StyleSheet.create({
   },
   kpiBottomGrid: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     gap: 10,
     paddingTop: 12,
     paddingBottom: 12,
-    flexWrap: 'wrap',
   },
   kpiTile: {
     flex: 1,
-    minWidth: 130,
-    backgroundColor: colors.slate[50],
+    minWidth: 0,
+    backgroundColor: '#F8FAFC',
     padding: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.slate[100],
+    borderColor: '#E2E8F0',
+    justifyContent: 'flex-start',
   },
   kpiTileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: 16,
     marginBottom: 4,
   },
   kpiTileDot: {
@@ -1027,22 +1063,24 @@ const styles = StyleSheet.create({
   kpiTileLabel: {
     fontSize: 10,
     fontWeight: '700',
-    color: colors.slate[600],
+    color: '#64748B',
   },
   kpiTileAmount: {
     fontSize: 16,
+    lineHeight: 22,
+    minHeight: 22,
     fontWeight: '900',
     marginBottom: 6,
   },
   momBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexWrap: 'wrap',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 3,
   },
   momBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 2,
     paddingHorizontal: 5,
     paddingVertical: 1,
@@ -1054,15 +1092,18 @@ const styles = StyleSheet.create({
   },
   momLabel: {
     fontSize: 9,
-    color: colors.slate[400],
+    lineHeight: 12,
+    color: '#64748B',
   },
   savingsProgressWrap: {
     paddingTop: 8,
   },
   savingsProgressHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 6,
     marginBottom: 5,
   },
   savingsProgressLabel: {
@@ -1099,39 +1140,37 @@ const styles = StyleSheet.create({
   netWorthCard: {
     backgroundColor: colors.white,
     borderRadius: 20,
-    padding: 16,
+    padding: 14,
     borderWidth: 1,
     borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   netWorthHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    alignItems: 'flex-start',
     gap: 8,
     marginBottom: 8,
   },
   netWorthTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 10,
     flex: 1,
-    minWidth: 180,
+    minWidth: 0,
+  },
+  netWorthTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   netWorthIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: colors.overview.bg,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   netWorthLabel: {
     fontSize: 10,
@@ -1148,6 +1187,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 12,
+    flexShrink: 0,
+    alignSelf: 'flex-start',
   },
   netWorthBadgeText: {
     fontSize: 10,
@@ -1155,29 +1196,31 @@ const styles = StyleSheet.create({
     color: colors.overview.text,
   },
   netWorthAmount: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '900',
     color: colors.slate[900],
     letterSpacing: -0.5,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   netWorthAmountSmall: {
-    fontSize: 22,
+    fontSize: 21,
   },
   formulaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.slate[50],
-    padding: 10,
+    backgroundColor: '#F8FAFC',
+    padding: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.slate[100],
+    borderColor: colors.slate[200],
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 4,
   },
   formulaItem: {
     alignItems: 'center',
+    minWidth: 0,
+    flexShrink: 1,
   },
   formulaLabel: {
     fontSize: 9,
@@ -1201,11 +1244,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.slate[200],
     marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
   },
   breakdownHeader: {
     marginBottom: 12,
@@ -1217,7 +1255,7 @@ const styles = StyleSheet.create({
   },
   cardSub: {
     fontSize: 11,
-    color: colors.slate[400],
+    color: colors.slate[500],
     marginTop: 1,
   },
   barContainer: {
@@ -1262,7 +1300,7 @@ const styles = StyleSheet.create({
   khataSectionCard: {
     backgroundColor: colors.white,
     borderRadius: 20,
-    padding: 16,
+    padding: 14,
     borderWidth: 1,
     borderColor: colors.slate[200],
     marginBottom: 14,
@@ -1273,14 +1311,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   khataHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     flex: 1,
-    minWidth: 160,
+    minWidth: 190,
+  },
+  khataHeaderTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   khataHeaderIconBox: {
     width: 34,
@@ -1289,6 +1331,7 @@ const styles = StyleSheet.create({
     backgroundColor: `${colors.brand[500]}15`,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   sectionTitle: {
     fontSize: 14,
@@ -1297,18 +1340,19 @@ const styles = StyleSheet.create({
   },
   sectionSub: {
     fontSize: 11,
-    color: colors.slate[400],
+    color: colors.slate[500],
+    lineHeight: 15,
   },
   viewAllKhataBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 8,
     backgroundColor: `${colors.brand[500]}12`,
     flexShrink: 0,
-    alignSelf: 'center',
+    alignSelf: 'flex-start',
   },
   viewAllKhataText: {
     fontSize: 11,
@@ -1332,7 +1376,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   khataList: {
-    gap: 8,
+    gap: 4,
   },
   khataItem: {
     flexDirection: 'row',
@@ -1341,22 +1385,30 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.slate[100],
+    gap: 8,
+  },
+  khataItemLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 2,
   },
   khataItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     flex: 1,
+    minWidth: 0,
   },
   khataItemIconBox: {
-    width: 30,
-    height: 30,
+    width: 32,
+    height: 32,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   khataItemInfo: {
     flex: 1,
+    minWidth: 0,
   },
   khataItemName: {
     fontSize: 13,
@@ -1370,7 +1422,8 @@ const styles = StyleSheet.create({
   },
   khataItemRight: {
     alignItems: 'flex-end',
-    gap: 2,
+    gap: 3,
+    flexShrink: 0,
   },
   khataItemAmount: {
     fontSize: 13,
@@ -1389,7 +1442,7 @@ const styles = StyleSheet.create({
   accountsCard: {
     backgroundColor: colors.white,
     borderRadius: 20,
-    padding: 16,
+    padding: 14,
     borderWidth: 1,
     borderColor: colors.slate[200],
     marginBottom: 14,
@@ -1400,17 +1453,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   accountsHeaderLeft: {
     flex: 1,
-    minWidth: 150,
+    minWidth: 170,
   },
   accountsActions: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
+    alignSelf: 'flex-start',
   },
   transferBtn: {
     flexDirection: 'row',
@@ -1419,12 +1473,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: `${colors.brand[500]}12`,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#0369A1',
   },
   transferBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.brand[600],
+    color: '#0369A1',
   },
   addAccountBtn: {
     flexDirection: 'row',
@@ -1443,43 +1499,48 @@ const styles = StyleSheet.create({
   accountsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    justifyContent: 'space-between',
     gap: 10,
   },
   accountItem: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flexBasis: '46%',
-    flexGrow: 1,
-    minWidth: 135,
-    backgroundColor: colors.slate[50],
+    alignItems: 'flex-start',
+    gap: 8,
+    width: '48%',
+    backgroundColor: '#F8FAFC',
     padding: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.slate[100],
+    borderColor: '#E2E8F0',
+  },
+  accountItemWide: {
+    width: '31.5%',
   },
   accountIconBox: {
-    width: 32,
-    height: 32,
+    width: 30,
+    height: 30,
     borderRadius: 8,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+    marginTop: 1,
   },
   accountInfo: {
     flex: 1,
     minWidth: 0,
   },
   accountName: {
-    fontSize: 12,
+    fontSize: 11.5,
+    lineHeight: 15,
+    minHeight: 30,
     fontWeight: '600',
     color: colors.slate[700],
   },
   accountBalance: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '900',
     color: colors.slate[900],
-    marginTop: 1,
+    marginTop: 4,
   },
 });

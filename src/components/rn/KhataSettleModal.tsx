@@ -69,6 +69,7 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
   const initialDateTime = getNowLocal();
   const [date, setDate] = useState(initialDateTime.date);
   const [time, setTime] = useState(initialDateTime.time);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   const isReceive = mode === 'receive';
 
@@ -526,29 +527,33 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
                 <>
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>NEW PERSON NAME *</Text>
-                    <View style={styles.iconInput}>
-                      <User size={15} color={colors.slate[400]} />
+                    <View style={[styles.iconInput, focusedField === 'personName' && styles.inputFocused]}>
+                      <User size={15} color="#64748B" />
                       <TextInput
                         style={styles.inlineInput}
                         placeholder="Enter person or contact name..."
-                        placeholderTextColor={colors.slate[400]}
+                        placeholderTextColor="#64748B"
                         value={personName}
                         onChangeText={handlePersonNameChange}
+                        onFocus={() => setFocusedField('personName')}
+                        onBlur={() => setFocusedField((prev) => (prev === 'personName' ? null : prev))}
                       />
                     </View>
                   </View>
 
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>PHONE NUMBER (OPTIONAL)</Text>
-                    <View style={styles.iconInput}>
-                      <Phone size={15} color={colors.slate[400]} />
+                    <View style={[styles.iconInput, focusedField === 'personPhone' && styles.inputFocused]}>
+                      <Phone size={15} color="#64748B" />
                       <TextInput
                         style={styles.inlineInput}
                         placeholder="e.g. 9876543210"
-                        placeholderTextColor={colors.slate[400]}
+                        placeholderTextColor="#64748B"
                         keyboardType="phone-pad"
                         value={personPhone}
                         onChangeText={setPersonPhone}
+                        onFocus={() => setFocusedField('personPhone')}
+                        onBlur={() => setFocusedField((prev) => (prev === 'personPhone' ? null : prev))}
                       />
                     </View>
                   </View>
@@ -611,12 +616,14 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
                   )}
                 </View>
                 <TextInput
-                  style={styles.amountInput}
+                  style={[styles.amountInput, focusedField === 'amount' && styles.inputFocused]}
                   placeholder="0.00"
-                  placeholderTextColor={colors.slate[400]}
+                  placeholderTextColor="#64748B"
                   keyboardType="numeric"
                   value={amount}
                   onChangeText={setAmount}
+                  onFocus={() => setFocusedField('amount')}
+                  onBlur={() => setFocusedField((prev) => (prev === 'amount' ? null : prev))}
                 />
               </View>
 
@@ -694,11 +701,13 @@ export const KhataSettleModal: React.FC<KhataSettleModalProps> = ({
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>NOTES / PAYMENT MODE</Text>
                 <TextInput
-                  style={[styles.textInput, styles.notesInput]}
+                  style={[styles.textInput, styles.notesInput, focusedField === 'notes' && styles.inputFocused]}
                   placeholder="e.g. Received via GPay, Cash handed over, Bank transfer..."
-                  placeholderTextColor={colors.slate[400]}
+                  placeholderTextColor="#64748B"
                   value={notes}
                   onChangeText={setNotes}
+                  onFocus={() => setFocusedField('notes')}
+                  onBlur={() => setFocusedField((prev) => (prev === 'notes' ? null : prev))}
                 />
               </View>
 
@@ -865,16 +874,19 @@ const styles = StyleSheet.create({
   textMuted: {
     color: colors.slate[500],
   },
+  inputFocused: {
+    borderColor: '#0284C7',
+  },
   amountInput: {
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 12,
     fontSize: 24,
     fontWeight: '900',
-    color: colors.slate[900],
+    color: '#0F172A',
   },
   previewCard: {
     backgroundColor: '#f0f9ff',
@@ -921,14 +933,14 @@ const styles = StyleSheet.create({
     color: colors.payable.text,
   },
   textInput: {
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 13,
-    color: colors.slate[900],
+    color: '#0F172A',
   },
   notesInput: {
     marginTop: 6,
@@ -936,9 +948,9 @@ const styles = StyleSheet.create({
   iconInput: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 12,
     gap: 8,
@@ -948,7 +960,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     fontSize: 13,
-    color: colors.slate[900],
+    color: '#0F172A',
   },
   submitBtn: {
     flexDirection: 'row',

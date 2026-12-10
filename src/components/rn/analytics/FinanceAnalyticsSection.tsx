@@ -5,6 +5,8 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Modal,
+  Pressable,
   LayoutChangeEvent,
 } from 'react-native';
 import Svg, {
@@ -24,6 +26,8 @@ import {
   PieChart as PieIcon,
   BarChart3,
   Calendar,
+  ChevronDown,
+  Check,
   Activity,
 } from 'lucide-react-native';
 import { colors } from '../../../theme/colors';
@@ -68,6 +72,7 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
 
   // Active chart tab
   const [activeTab, setActiveTab] = useState<'compare' | 'trends' | 'breakdown' | 'savings' | 'cashflow'>('compare');
@@ -84,6 +89,7 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
   };
 
   const chartWidth = Math.max(260, containerWidth - 32);
+  const isCompactGrid = containerWidth < 410;
 
   // Date range calculation
   const dateRange = useMemo(() => {
@@ -151,93 +157,210 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
 
   return (
     <View style={styles.card} onLayout={onLayout}>
-      {/* 1. Header with Badge & Current Date Range */}
+      {/* 1. Header with Compact Date Range Dropdown */}
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <View style={styles.headerIconBox}>
-            <Activity size={17} color={colors.income.text} />
+            <Activity size={16} color={colors.income.text} />
           </View>
-          <View>
-            <Text style={styles.headerTitle}>Finance Analytics</Text>
-            <Text style={styles.headerSubtitle}>Income, Expense & Savings Intelligence</Text>
+          <View style={styles.headerTextWrap}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              Finance Analytics
+            </Text>
+            <Text style={styles.headerSubtitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+              Track your financial performance
+            </Text>
           </View>
         </View>
 
-        <View style={styles.dateBadge}>
-          <Calendar size={11} color={colors.slate[600]} />
-          <Text style={styles.dateBadgeText}>{dateRange.label}</Text>
-        </View>
-      </View>
-
-      {/* 2. Scrollable Date Range Filter Bar (Inside Card) */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterScroll}
-        style={styles.filterScrollWrapper}
-      >
-        {FINANCE_DATE_FILTERS.map((f) => {
-          const isActive = activeFilter === f.key;
-          return (
-            <TouchableOpacity
-              key={f.key}
-              style={[styles.filterPill, isActive && styles.filterPillActive]}
-              onPress={() => handleSelectFilter(f.key)}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.filterPillText, isActive && styles.filterPillTextActive]}>
-                {f.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
-      {/* 3. Executive Mini-KPI Ribbon */}
-      <View style={styles.kpiRibbon}>
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>INCOME</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.income.text }]} numberOfLines={1}>
-            {formatRupees(totalIncome)}
-          </Text>
-        </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>EXPENSE</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.expense.text }]} numberOfLines={1}>
-            {formatRupees(totalExpense)}
-          </Text>
-        </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>NET SAVINGS</Text>
-          <Text
-            style={[
-              styles.kpiRibbonVal,
-              { color: netSavings >= 0 ? colors.income.text : colors.expense.text },
-            ]}
-            numberOfLines={1}
-          >
-            {netSavings >= 0 ? '+' : ''}{formatRupees(netSavings)}
-          </Text>
-        </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiRibbonItem}>
-          <Text style={styles.kpiRibbonLabel}>SAVINGS %</Text>
-          <Text style={[styles.kpiRibbonVal, { color: colors.brand[700] }]} numberOfLines={1}>
-            {savingsRate}%
-          </Text>
-        </View>
-      </View>
-
-      {/* 4. Chart Navigation Tabs (Inside Card) */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.tabBar}
-      >
         <TouchableOpacity
-          style={[styles.tab, activeTab === 'compare' && styles.tabActive]}
+          style={styles.dateDropdownBtn}
+          onPress={() => setIsFilterDropdownOpen(true)}
+          activeOpacity={0.75}
+        >
+          <Calendar size={12} color="#0369A1" />
+          <Text style={styles.dateDropdownText} numberOfLines={1}>
+            {activeFilter === 'custom'
+              ? dateRange.label
+              : FINANCE_DATE_FILTERS.find((f) => f.key === activeFilter)?.label || 'This Month'}
+          </Text>
+          <ChevronDown size={13} color="#0369A1" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Date Range Dropdown Modal */}
+      <Modal
+        visible={isFilterDropdownOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsFilterDropdownOpen(false)}
+      >
+        <Pressable
+          style={styles.dropdownBackdrop}
+          onPress={() => setIsFilterDropdownOpen(false)}
+        >
+          <View style={styles.dropdownCard}>
+            <Text style={styles.dropdownTitle}>Select Date Range</Text>
+            {FINANCE_DATE_FILTERS.map((f) => {
+              const isActive = activeFilter === f.key;
+              return (
+                <TouchableOpacity
+                  key={f.key}
+                  style={[styles.dropdownOption, isActive && styles.dropdownOptionActive]}
+                  onPress={() => {
+                    setIsFilterDropdownOpen(false);
+                    handleSelectFilter(f.key);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.dropdownOptionText, isActive && styles.dropdownOptionTextActive]}>
+                    {f.label}
+                  </Text>
+                  {isActive && <Check size={14} color="#0369A1" />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* 3. Executive Mini-KPI Summary (2x2 Grid on Mobile, 4-Col Ribbon on Wide) */}
+      {isCompactGrid ? (
+        <View style={styles.kpiGridCard}>
+          <View style={styles.kpiGridRow}>
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                INCOME
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.income.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {formatRupees(totalIncome)}
+              </Text>
+            </View>
+            <View style={styles.kpiGridVertDivider} />
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                EXPENSE
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.expense.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {formatRupees(totalExpense)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.kpiGridHorizDivider} />
+
+          <View style={styles.kpiGridRow}>
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                NET SAVINGS
+              </Text>
+              <Text
+                style={[
+                  styles.kpiRibbonVal,
+                  { color: netSavings >= 0 ? colors.income.text : colors.expense.text },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {netSavings >= 0 ? '+' : ''}
+                {formatRupees(netSavings)}
+              </Text>
+            </View>
+            <View style={styles.kpiGridVertDivider} />
+            <View style={styles.kpiGridCell}>
+              <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                SAVINGS RATE
+              </Text>
+              <Text
+                style={[styles.kpiRibbonVal, { color: colors.brand[700] }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {savingsRate}%
+              </Text>
+            </View>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.kpiRibbon}>
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              INCOME
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.income.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {formatRupees(totalIncome)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              EXPENSE
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.expense.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {formatRupees(totalExpense)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              NET SAVINGS
+            </Text>
+            <Text
+              style={[
+                styles.kpiRibbonVal,
+                { color: netSavings >= 0 ? colors.income.text : colors.expense.text },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {netSavings >= 0 ? '+' : ''}
+              {formatRupees(netSavings)}
+            </Text>
+          </View>
+          <View style={styles.kpiDivider} />
+          <View style={styles.kpiRibbonItem}>
+            <Text style={styles.kpiRibbonLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              SAVINGS RATE
+            </Text>
+            <Text
+              style={[styles.kpiRibbonVal, { color: colors.brand[700] }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {savingsRate}%
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* 4. Primary Equally-Sized Analytics Tabs */}
+      <View style={styles.primaryTabsRow}>
+        <TouchableOpacity
+          style={[styles.primaryTab, activeTab === 'compare' && styles.tabActive]}
           onPress={() => {
             setActiveTab('compare');
             setActiveTooltipIdx(null);
@@ -245,13 +368,18 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
           activeOpacity={0.7}
         >
           <BarChart3 size={13} color={activeTab === 'compare' ? colors.brand[700] : colors.slate[500]} />
-          <Text style={[styles.tabText, activeTab === 'compare' && styles.tabTextActive]}>
+          <Text
+            style={[styles.tabText, activeTab === 'compare' && styles.tabTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
             Income vs Expense
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.tab, activeTab === 'trends' && styles.tabActive]}
+          style={[styles.primaryTab, activeTab === 'trends' && styles.tabActive]}
           onPress={() => {
             setActiveTab('trends');
             setActiveTooltipIdx(null);
@@ -259,10 +387,24 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
           activeOpacity={0.7}
         >
           <TrendingUp size={13} color={activeTab === 'trends' ? colors.brand[700] : colors.slate[500]} />
-          <Text style={[styles.tabText, activeTab === 'trends' && styles.tabTextActive]}>
+          <Text
+            style={[styles.tabText, activeTab === 'trends' && styles.tabTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
             Monthly Trends
           </Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Secondary Analytics Tabs */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabScrollWrapper}
+        contentContainerStyle={styles.tabBar}
+      >
 
         <TouchableOpacity
           style={[styles.tab, activeTab === 'breakdown' && styles.tabActive]}
@@ -355,8 +497,8 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
                     {
                       color:
                         curvePoints[activeTooltipIdx].net >= 0
-                          ? colors.income.text
-                          : colors.expense.text,
+                          ? '#6EE7B7'
+                          : '#FDA4AF',
                     },
                   ]}
                 >
@@ -365,10 +507,10 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
                 </Text>
               </View>
               <View style={styles.tooltipValuesRow}>
-                <Text style={[styles.tooltipVal, { color: colors.income.text }]}>
+                <Text style={[styles.tooltipVal, { color: '#6EE7B7' }]}>
                   +{formatRupees(curvePoints[activeTooltipIdx].income)}
                 </Text>
-                <Text style={[styles.tooltipVal, { color: colors.expense.text }]}>
+                <Text style={[styles.tooltipVal, { color: '#FDA4AF' }]}>
                   -{formatRupees(curvePoints[activeTooltipIdx].expense)}
                 </Text>
               </View>
@@ -386,10 +528,10 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
             </View>
           ) : (
             (() => {
-              const chartHeight = 170;
+              const chartHeight = 165;
               const paddingLeft = 38;
-              const paddingRight = 12;
-              const paddingTop = 16;
+              const paddingRight = 18;
+              const paddingTop = 14;
               const paddingBottom = 26;
               const innerW = Math.max(100, chartWidth - paddingLeft - paddingRight);
               const innerH = chartHeight - paddingTop - paddingBottom;
@@ -401,6 +543,29 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
 
               const colWidth = innerW / curvePoints.length;
               const barWidth = Math.max(4, Math.min(14, (colWidth - 6) / 2));
+
+              // Pixel-distance X-axis tick density & collision detection
+              const minLabelGap = 42;
+              const visibleLabels = new Set<number>();
+              if (curvePoints.length > 0) {
+                visibleLabels.add(0);
+                if (curvePoints.length > 1) {
+                  const lastIdx = curvePoints.length - 1;
+                  const firstX = paddingLeft + colWidth / 2;
+                  const lastX = paddingLeft + lastIdx * colWidth + colWidth / 2;
+                  let prevX = firstX;
+                  for (let i = 1; i < lastIdx; i++) {
+                    const cx = paddingLeft + i * colWidth + colWidth / 2;
+                    if (cx - prevX >= minLabelGap && lastX - cx >= minLabelGap) {
+                      visibleLabels.add(i);
+                      prevX = cx;
+                    }
+                  }
+                  if (lastX - firstX >= 32) {
+                    visibleLabels.add(lastIdx);
+                  }
+                }
+              }
 
               return (
                 <View style={styles.svgWrapper}>
@@ -483,15 +648,21 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
                             rx={2}
                           />
 
-                          {/* X-axis label (Sample if many) */}
-                          {(curvePoints.length <= 10 || idx % Math.ceil(curvePoints.length / 7) === 0) && (
+                          {/* X-axis label (Collision-Free Responsive Sampling) */}
+                          {visibleLabels.has(idx) && (
                             <SvgText
                               x={centerX}
                               y={chartHeight - 6}
                               fontSize="8"
                               fill={isSelected ? colors.brand[700] : colors.slate[500]}
                               fontWeight={isSelected ? '700' : '500'}
-                              textAnchor="middle"
+                              textAnchor={
+                                curvePoints.length > 1 && idx === 0
+                                  ? 'start'
+                                  : curvePoints.length > 1 && idx === curvePoints.length - 1
+                                  ? 'end'
+                                  : 'middle'
+                              }
                             >
                               {item.label}
                             </SvgText>
@@ -989,39 +1160,43 @@ export const FinanceAnalyticsSection: React.FC<FinanceAnalyticsSectionProps> = (
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: colors.slate[900],
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: '#E2E8F0',
+    padding: 13,
+    marginBottom: 14,
   },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: 8,
+    marginBottom: 10,
   },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    flex: 1,
+    minWidth: 175,
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   headerIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     backgroundColor: `${colors.income.solid}15`,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   headerTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: colors.slate[900],
   },
@@ -1029,63 +1204,114 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.slate[500],
     fontWeight: '500',
+    lineHeight: 14,
   },
-  dateBadge: {
+  dateDropdownBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 10,
+    flexShrink: 0,
+  },
+  dateDropdownText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0369A1',
+    maxWidth: 110,
+  },
+  dropdownBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  dropdownCard: {
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 12,
     gap: 4,
-    backgroundColor: colors.slate[100],
+  },
+  dropdownTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
+    marginBottom: 4,
   },
-  dateBadgeText: {
-    fontSize: 10,
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  dropdownOptionActive: {
+    backgroundColor: '#E0F2FE',
+  },
+  dropdownOptionText: {
+    fontSize: 13,
     fontWeight: '600',
-    color: colors.slate[700],
+    color: '#475569',
   },
-  filterScrollWrapper: {
-    marginBottom: 12,
-  },
-  filterScroll: {
-    gap: 6,
-    paddingVertical: 2,
-  },
-  filterPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 16,
-    backgroundColor: colors.slate[100],
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  filterPillActive: {
-    backgroundColor: `${colors.brand[600]}15`,
-    borderColor: colors.brand[600],
-  },
-  filterPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.slate[600],
-  },
-  filterPillTextActive: {
-    color: colors.brand[700],
+  dropdownOptionTextActive: {
+    color: '#0369A1',
     fontWeight: '700',
+  },
+  kpiGridCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  kpiGridRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  kpiGridCell: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+  },
+  kpiGridVertDivider: {
+    width: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  kpiGridHorizDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
   },
   kpiRibbon: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#F8FAFC',
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: colors.slate[100],
+    borderColor: '#E2E8F0',
   },
   kpiRibbonItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   kpiDivider: {
@@ -1094,20 +1320,46 @@ const styles = StyleSheet.create({
     backgroundColor: colors.slate[200],
   },
   kpiRibbonLabel: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '700',
     color: colors.slate[500],
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
     marginBottom: 2,
+    textAlign: 'center',
   },
   kpiRibbonVal: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '800',
+    textAlign: 'center',
+  },
+  primaryTabsRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 6,
+    marginBottom: 6,
+  },
+  primaryTab: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    borderRadius: 9,
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+  },
+  tabScrollWrapper: {
+    width: '100%',
+    overflow: 'hidden',
   },
   tabBar: {
     flexDirection: 'row',
     gap: 6,
-    marginBottom: 14,
+    marginBottom: 10,
   },
   tab: {
     flexDirection: 'row',
@@ -1116,18 +1368,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 9,
-    backgroundColor: colors.slate[50],
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: colors.slate[200],
   },
   tabActive: {
-    backgroundColor: colors.white,
-    borderColor: colors.brand[600],
-    shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
+    borderColor: '#BAE6FD',
   },
   tabText: {
     fontSize: 11,
@@ -1143,8 +1390,10 @@ const styles = StyleSheet.create({
   },
   chartControlsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 10,
   },
   groupingPills: {
@@ -1155,18 +1404,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
   },
   groupPillActive: {
-    backgroundColor: colors.slate[800],
+    backgroundColor: '#E0F2FE',
   },
   groupPillText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[600],
+    color: '#475569',
   },
   groupPillTextActive: {
-    color: colors.white,
+    color: '#0369A1',
+    fontWeight: '700',
   },
   legendRow: {
     flexDirection: 'row',
@@ -1189,7 +1439,7 @@ const styles = StyleSheet.create({
     color: colors.slate[600],
   },
   interactiveTooltipCard: {
-    backgroundColor: colors.slate[900],
+    backgroundColor: '#0F172A',
     padding: 10,
     borderRadius: 10,
     marginBottom: 8,

@@ -13,6 +13,7 @@ import {
   MessageRecord,
 } from '../types';
 import { INITIAL_CATEGORIES } from '../data/defaultData';
+import { deduplicateDefaultAccounts } from '../lib/accountDeduplication';
 
 // Legacy category ID mappings for backward and forward database compatibility
 export const LEGACY_CATEGORY_TO_STANDARD: Record<string, string> = {
@@ -391,6 +392,12 @@ export async function fetchUserDataFromCloud(userId: string): Promise<CloudFetch
       createdAt: m.created_at,
     }));
 
+    const deduplicatedAccounts = deduplicateDefaultAccounts(
+      accounts,
+      transactions,
+      accountTransfers
+    );
+
     return {
       hasData,
       hasTransactions,
@@ -399,7 +406,7 @@ export async function fetchUserDataFromCloud(userId: string): Promise<CloudFetch
       hasPeople,
       hasBudgets,
       openingBalance,
-      accounts,
+      accounts: deduplicatedAccounts,
       accountTransfers,
       categories,
       budgets,
@@ -444,7 +451,9 @@ export async function syncAllDataToCloud(
     syncedCount++;
 
     // 2. Custom Accounts (system default accounts acc-cash, acc-bank, acc-upi are seeded globally)
-    const customAccounts = payload.accounts.filter((a) => !a.isDefault);
+    const customAccounts = payload.accounts.filter(
+      (a) => !a.isDefault && !['acc-cash', 'acc-bank', 'acc-upi'].includes(a.id)
+    );
     if (customAccounts.length > 0) {
       const rows = customAccounts.map((a) => ({
         id: a.id,

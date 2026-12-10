@@ -49,12 +49,13 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
 
   // Chart Dimensions
   const chartHeight = 180;
+  const svgWidth = Math.max(240, containerWidth - 28);
   const paddingLeft = 36;
-  const paddingRight = 14;
+  const paddingRight = 18;
   const paddingTop = 26;
   const paddingBottom = 28;
 
-  const innerWidth = Math.max(100, containerWidth - paddingLeft - paddingRight);
+  const innerWidth = Math.max(100, svgWidth - paddingLeft - paddingRight);
   const innerHeight = chartHeight - paddingTop - paddingBottom;
 
   // Max value calculation for bar height scale
@@ -137,7 +138,7 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
       {activeMonth && (
         <View style={styles.tooltipCard}>
           <View style={styles.tooltipHeader}>
-            <Calendar size={11} color={colors.slate[400]} />
+            <Calendar size={11} color="#E2E8F0" />
             <Text style={styles.tooltipMonth}>
               {activeMonth.label} {activeMonth.year}
               {activeMonth.isCurrentMonth ? ' (Current Month)' : ''}
@@ -146,13 +147,23 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
           <View style={styles.tooltipValues}>
             <View style={styles.tooltipValBox}>
               <Text style={styles.tooltipValLabel}>Income</Text>
-              <Text style={[styles.tooltipValAmount, { color: colors.income.text }]}>
+              <Text
+                style={[styles.tooltipValAmount, { color: '#6EE7B7' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
                 +{formatRupees(activeMonth.income)}
               </Text>
             </View>
             <View style={styles.tooltipValBox}>
               <Text style={styles.tooltipValLabel}>Expense</Text>
-              <Text style={[styles.tooltipValAmount, { color: colors.expense.text }]}>
+              <Text
+                style={[styles.tooltipValAmount, { color: '#FDA4AF' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
                 -{formatRupees(activeMonth.expense)}
               </Text>
             </View>
@@ -161,8 +172,11 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
               <Text
                 style={[
                   styles.tooltipValAmount,
-                  { color: activeMonth.savings >= 0 ? colors.overview.text : colors.expense.text },
+                  { color: '#C4B5FD' },
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
               >
                 {activeMonth.savings >= 0 ? '+' : ''}
                 {formatRupees(activeMonth.savings)}
@@ -174,7 +188,7 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
 
       {/* SVG Canvas */}
       <View style={styles.chartContainer}>
-        <Svg width={containerWidth - 28} height={chartHeight}>
+        <Svg width={svgWidth} height={chartHeight}>
           {/* Horizontal Grid Lines */}
           {gridSteps.map((step, idx) => {
             const y = paddingTop + innerHeight - step * innerHeight;
@@ -247,7 +261,7 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
                 {/* Indicator Pill above current month */}
                 {m.isCurrentMonth && (
                   <SvgText
-                    x={centerX}
+                    x={Math.min(svgWidth - 14, centerX)}
                     y={paddingTop - 10}
                     fontSize="8"
                     fill={colors.brand[600]}
@@ -295,22 +309,24 @@ export const MonthlyTrendsBarChart: React.FC<MonthlyTrendsBarChartProps> = ({
                 )}
 
                 {/* Month Label */}
-                <SvgText
-                  x={centerX}
-                  y={paddingTop + innerHeight + 16}
-                  fontSize={monthRange === 12 ? '8' : '9'}
-                  fill={
-                    isSelected
-                      ? colors.brand[600]
-                      : m.isCurrentMonth
-                      ? colors.slate[900]
-                      : colors.slate[400]
-                  }
-                  fontWeight={m.isCurrentMonth || isSelected ? '800' : '600'}
-                  textAnchor="middle"
-                >
-                  {m.label}
-                </SvgText>
+                {(monthRange !== 12 || clusterWidth >= 24 || idx % 2 === 0 || idx === numMonths - 1) && (
+                  <SvgText
+                    x={centerX}
+                    y={paddingTop + innerHeight + 16}
+                    fontSize={monthRange === 12 ? '8' : '9'}
+                    fill={
+                      isSelected
+                        ? colors.brand[600]
+                        : m.isCurrentMonth
+                        ? colors.slate[900]
+                        : colors.slate[400]
+                    }
+                    fontWeight={m.isCurrentMonth || isSelected ? '800' : '600'}
+                    textAnchor={idx === numMonths - 1 ? 'end' : 'middle'}
+                  >
+                    {m.label}
+                  </SvgText>
+                )}
               </G>
             );
           })}
@@ -338,12 +354,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 14,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#E2E8F0',
     marginBottom: 14,
   },
   header: {
@@ -372,7 +383,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 11,
-    color: colors.slate[400],
+    color: colors.slate[500],
     marginTop: 1,
   },
   badge: {
@@ -388,7 +399,7 @@ const styles = StyleSheet.create({
   },
   pillsRow: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 10,
     padding: 2,
     gap: 2,
@@ -400,20 +411,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   pillActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   pillText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[500],
+    color: '#475569',
   },
   pillTextActive: {
-    color: colors.slate[900],
+    color: '#0369A1',
     fontWeight: '800',
   },
   legendRow: {
@@ -439,7 +445,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   tooltipCard: {
-    backgroundColor: colors.slate[900],
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#1E293B',
     borderRadius: 12,
     padding: 10,
     marginBottom: 8,
@@ -453,7 +461,7 @@ const styles = StyleSheet.create({
   tooltipMonth: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[200],
+    color: '#E2E8F0',
   },
   tooltipValues: {
     flexDirection: 'row',
@@ -462,11 +470,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tooltipValBox: {
+    flex: 1,
+    minWidth: 70,
     alignItems: 'flex-start',
   },
   tooltipValLabel: {
     fontSize: 9,
-    color: colors.slate[400],
+    color: '#E2E8F0',
     textTransform: 'uppercase',
     fontWeight: '600',
   },
@@ -484,7 +494,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 20,
     left: 36,
-    right: 14,
+    right: 18,
     bottom: 28,
     flexDirection: 'row',
   },

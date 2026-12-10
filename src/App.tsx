@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.background,
   },
   screenTab: {
     flex: 1,

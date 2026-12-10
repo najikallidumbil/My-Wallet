@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,9 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
   Camera,
@@ -23,12 +25,19 @@ import {
   User,
   Phone,
   BookUser,
+  History,
+  ChevronDown,
+  Building2,
+  Smartphone,
+  Banknote,
+  Wallet,
+  Search,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useWallet } from '../../context/WalletContext';
 import { colors } from '../../theme/colors';
-import { Attachment } from '../../types';
+import { Attachment, Transaction } from '../../types';
 import { useResponsive } from '../../lib/useResponsive';
 import { PhoneSelectorModal } from './PhoneSelectorModal';
 import {
@@ -46,6 +55,7 @@ interface QuickAddModalProps {
   initialMode?: 'income' | 'expense' | 'credit' | 'debt';
   initialPersonName?: string;
   initialPersonPhone?: string;
+  editingTransaction?: Transaction | null;
 }
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
@@ -54,17 +64,26 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   initialMode = 'expense',
   initialPersonName = '',
   initialPersonPhone = '',
+  editingTransaction = null,
 }) => {
   const {
+    transactions,
     categories,
     accounts,
     people,
     quickAdd,
+    updateTransaction,
     addPerson,
   } = useWallet();
 
   const { isNarrowMobile, isTablet, isDesktop } = useResponsive();
   const isWide = isTablet || isDesktop;
+  const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+
+  const amountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const isSubmittingRef = useRef(false);
+  const wasVisibleRef = useRef(false);
 
   const [mode, setMode] = useState<'income' | 'expense' | 'credit' | 'debt'>(initialMode);
   const [title, setTitle] = useState('');
@@ -82,6 +101,117 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [isPhoneModalVisible, setIsPhoneModalVisible] = useState(false);
   const [pendingContactPhones, setPendingContactPhones] = useState<ContactPhoneNumber[]>([]);
   const [pendingContactName, setPendingContactName] = useState('');
+  const [focusedField, setFocusedField] = useState<string | null>(null);
+  const [showTitleSuggestions, setShowTitleSuggestions] = useState(false);
+  const [isAccountModalVisible, setIsAccountModalVisible] = useState(false);
+  const [accountSearchQuery, setAccountSearchQuery] = useState('');
+
+  // Deduplicated, ranked title history per mode (strictly Finance income/expense only)
+  const learnedTitleEntries = useMemo(() => {
+    if (mode !== 'income' && mode !== 'expense') return [];
+
+    const map = new Map<
+      string,
+      {
+        key: string;
+        title: string;
+        categoryId: string;
+        subcategoryId?: string;
+        subcategoryName?: string;
+        count: number;
+        lastUsed: string;
+      }
+    >();
+
+    for (const tx of transactions) {
+      if (tx.type !== mode) continue;
+      const trimmed = (tx.title || '').trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      const txStamp = `${tx.transactionDate || ''}T${tx.transactionTime || '00:00'}`;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          title: trimmed,
+          categoryId: tx.categoryId,
+          subcategoryId: tx.subcategoryId,
+          subcategoryName: tx.subcategoryName,
+          count: 1,
+          lastUsed: txStamp,
+        });
+      } else {
+        existing.count += 1;
+        if (txStamp >= existing.lastUsed) {
+          existing.lastUsed = txStamp;
+          existing.title = trimmed;
+          existing.categoryId = tx.categoryId;
+          existing.subcategoryId = tx.subcategoryId;
+          existing.subcategoryName = tx.subcategoryName;
+        }
+      }
+    }
+
+    return Array.from(map.values());
+  }, [transactions, mode]);
+
+  const titleSuggestions = useMemo(() => {
+    const query = title.trim().toLowerCase();
+    if (!showTitleSuggestions || !query || (mode !== 'income' && mode !== 'expense')) {
+      return [];
+    }
+
+    return learnedTitleEntries
+      .filter((entry) => entry.key.includes(query))
+      .sort((a, b) => {
+        const aPrefix = a.key.startsWith(query) ? 1 : 0;
+        const bPrefix = b.key.startsWith(query) ? 1 : 0;
+        if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+        if (a.count !== b.count) return b.count - a.count;
+        return b.lastUsed.localeCompare(a.lastUsed);
+      })
+      .slice(0, 5);
+  }, [learnedTitleEntries, showTitleSuggestions, title, mode]);
+
+  const handleSelectTitleSuggestion = (item: (typeof learnedTitleEntries)[number]) => {
+    setTitle(item.title);
+    setShowTitleSuggestions(false);
+
+    const matchedCat = categories.find((c) => c.id === item.categoryId && c.type === mode);
+    if (matchedCat) {
+      setCategoryId(matchedCat.id);
+      const matchedSub = (matchedCat.subcategories || []).find(
+        (s) =>
+          (item.subcategoryId && s.id === item.subcategoryId) ||
+          (item.subcategoryName &&
+            s.name.trim().toLowerCase() === item.subcategoryName.trim().toLowerCase())
+      );
+      if (matchedSub) {
+        setSubcategoryId(matchedSub.id);
+        setSubcategoryName(matchedSub.name);
+      } else {
+        setSubcategoryId(undefined);
+        setSubcategoryName(undefined);
+      }
+    }
+  };
+
+  const renderHighlightedTitle = (text: string, query: string) => {
+    const q = query.trim();
+    if (!q) return <Text style={styles.suggestionTitle}>{text}</Text>;
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx === -1) return <Text style={styles.suggestionTitle}>{text}</Text>;
+    const before = text.slice(0, idx);
+    const match = text.slice(idx, idx + q.length);
+    const after = text.slice(idx + q.length);
+    return (
+      <Text style={styles.suggestionTitle} numberOfLines={1}>
+        {before}
+        <Text style={styles.suggestionTitleMatch}>{match}</Text>
+        {after}
+      </Text>
+    );
+  };
 
   const getNowLocal = () => {
     const n = new Date();
@@ -99,9 +229,47 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [dueDate, setDueDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Synchronize state when modal is opened or initialMode changes
+  const isEditMode = Boolean(editingTransaction);
+
+  // Synchronize state when modal opens (false -> true) without wiping entered values on background updates
   useEffect(() => {
-    if (visible) {
+    if (visible && !wasVisibleRef.current) {
+      if (editingTransaction) {
+        const editMode: 'income' | 'expense' =
+          editingTransaction.type === 'income' ? 'income' : 'expense';
+        setMode(editMode);
+        setTitle(editingTransaction.title || '');
+        setAmount(
+          editingTransaction.amount !== undefined && editingTransaction.amount !== null
+            ? String(editingTransaction.amount)
+            : ''
+        );
+        setCategoryId(editingTransaction.categoryId || '');
+        setSubcategoryId(editingTransaction.subcategoryId);
+        setSubcategoryName(editingTransaction.subcategoryName);
+        setAccountId(
+          editingTransaction.accountId && accounts.some((a) => a.id === editingTransaction.accountId)
+            ? editingTransaction.accountId
+            : accounts[0]?.id || 'acc-cash'
+        );
+        const current = getNowLocal();
+        setDate(editingTransaction.transactionDate || current.date);
+        setTime(editingTransaction.transactionTime || current.time);
+        setNotes(editingTransaction.description || '');
+        setAttachments(
+          editingTransaction.attachments ? [...editingTransaction.attachments] : []
+        );
+        setPersonName('');
+        setPersonPhone('');
+        setSelectedPersonId(null);
+        setDueDate('');
+        setIsAccountModalVisible(false);
+        setAccountSearchQuery('');
+        setShowTitleSuggestions(false);
+        wasVisibleRef.current = true;
+        return;
+      }
+
       setMode(initialMode);
       setTitle('');
       setAmount('');
@@ -122,14 +290,86 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       setCategoryId('');
       setSubcategoryId(undefined);
       setSubcategoryName(undefined);
+      setAccountId((prev) =>
+        accounts.some((a) => a.id === prev) ? prev : accounts[0]?.id || 'acc-cash'
+      );
+      setIsAccountModalVisible(false);
+      setAccountSearchQuery('');
       setNotes('');
       setAttachments([]);
       setDueDate('');
+      setShowTitleSuggestions(false);
       const current = getNowLocal();
       setDate(current.date);
       setTime(current.time);
+
+      const timer = setTimeout(() => {
+        amountInputRef.current?.focus();
+      }, 150);
+      wasVisibleRef.current = true;
+      return () => clearTimeout(timer);
+    } else if (!visible) {
+      wasVisibleRef.current = false;
     }
-  }, [visible, initialMode, initialPersonName, initialPersonPhone, people]);
+  }, [visible, initialMode, initialPersonName, initialPersonPhone, editingTransaction, people, accounts]);
+
+  const handleAmountChange = (raw: string) => {
+    // Allow only digits and a single decimal point with up to 2 decimal places
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      setAmount('');
+      return;
+    }
+    const dotIndex = cleaned.indexOf('.');
+    if (dotIndex === -1) {
+      setAmount(cleaned);
+      return;
+    }
+    const intPart = cleaned.slice(0, dotIndex);
+    const decPart = cleaned.slice(dotIndex + 1).replace(/\./g, '').slice(0, 2);
+    setAmount(`${intPart}.${decPart}`);
+  };
+
+  const selectedAccount = useMemo(
+    () => accounts.find((a) => a.id === accountId) || accounts[0],
+    [accounts, accountId]
+  );
+
+  const filteredAccounts = useMemo(() => {
+    const q = accountSearchQuery.trim().toLowerCase();
+    if (!q) return accounts;
+    return accounts.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        a.type.toLowerCase().includes(q)
+    );
+  }, [accounts, accountSearchQuery]);
+
+  const getAccountTypeLabel = (type: string) => {
+    switch (type) {
+      case 'cash':
+        return 'Cash';
+      case 'bank':
+        return 'Bank Account';
+      case 'upi':
+        return 'Digital / UPI Wallet';
+      default:
+        return 'Account';
+    }
+  };
+
+  const renderAccountIcon = (type: string, iconColor: string, size = 18) => {
+    switch (type) {
+      case 'bank':
+        return <Building2 size={size} color={iconColor} />;
+      case 'upi':
+        return <Smartphone size={size} color={iconColor} />;
+      case 'cash':
+        return <Banknote size={size} color={iconColor} />;
+      default:
+        return <Wallet size={size} color={iconColor} />;
+    }
+  };
 
   // Filter categories by transaction type
   const availableCategories = useMemo(() => {
@@ -303,12 +543,16 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   };
 
   const handleSubmit = async () => {
+    if (isSubmittingRef.current) return;
+
     const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
+    if (!amount.trim() || isNaN(numAmount) || !isFinite(numAmount) || numAmount <= 0) {
       Alert.alert('Invalid Amount', 'Please enter a valid amount greater than ₹0.');
+      amountInputRef.current?.focus();
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       if (mode === 'income' || mode === 'expense') {
@@ -323,27 +567,47 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           return;
         }
 
-        const res = await quickAdd({
-          mode,
-          title: cleanTitle,
-          amount: numAmount,
-          categoryId: categoryId || availableCategories[0]?.id || (mode === 'income' ? 'cat-inc-1' : 'cat-exp-1'),
-          subcategoryId,
-          subcategoryName,
-          accountId: accountId || accounts[0]?.id || 'acc-cash',
-          date,
-          time,
-          description: notes.trim(),
-          attachments,
-        });
+        const resolvedCategoryId =
+          categoryId || availableCategories[0]?.id || (mode === 'income' ? 'cat-inc-1' : 'cat-exp-1');
+        const resolvedAccountId = accountId || accounts[0]?.id || 'acc-cash';
 
-        if (res && !res.success) {
-          Alert.alert('Save Error', res.error || 'Failed to save transaction.');
-          return;
-        }
+        if (editingTransaction) {
+          await updateTransaction(editingTransaction.id, {
+            type: mode,
+            title: cleanTitle,
+            amount: numAmount,
+            categoryId: resolvedCategoryId,
+            subcategoryId,
+            subcategoryName,
+            accountId: resolvedAccountId,
+            transactionDate: date,
+            transactionTime: time,
+            description: notes.trim(),
+            attachments,
+          });
+        } else {
+          const res = await quickAdd({
+            mode,
+            title: cleanTitle,
+            amount: numAmount,
+            categoryId: resolvedCategoryId,
+            subcategoryId,
+            subcategoryName,
+            accountId: resolvedAccountId,
+            date,
+            time,
+            description: notes.trim(),
+            attachments,
+          });
 
-        if (res && res.isOffline) {
-          Alert.alert('Saved Offline', 'Saved Offline – Will Sync Automatically');
+          if (res && !res.success) {
+            Alert.alert('Save Error', res.error || 'Failed to save transaction.');
+            return;
+          }
+
+          if (res && res.isOffline) {
+            Alert.alert('Saved Offline', 'Saved Offline – Will Sync Automatically');
+          }
         }
       } else {
         // Credit or Debt (Khata)
@@ -410,11 +674,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         err.message || 'Could not complete save operation.'
       );
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const getModalTitle = () => {
+    if (isEditMode) {
+      return mode === 'income' ? 'Edit Income' : 'Edit Expense';
+    }
     switch (mode) {
       case 'expense':
         return 'Add Expense';
@@ -428,6 +696,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   };
 
   const getModalSubtitle = () => {
+    if (isEditMode) {
+      return mode === 'income'
+        ? 'Update income details • Recalculates cash balance'
+        : 'Update expense details • Recalculates cash balance';
+    }
     switch (mode) {
       case 'expense':
         return 'Personal expense • Deducts from cash balance';
@@ -444,13 +717,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.backdrop, isWide && styles.backdropWide]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View
           style={[
             styles.modalCard,
             isWide && styles.modalCardWide,
             isNarrowMobile && styles.modalCardNarrow,
+            !isWide && { paddingBottom: Math.max(insets.bottom, 16) + 4 },
           ]}
         >
           {/* Header */}
@@ -488,27 +762,31 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.modeTab, mode === 'credit' && styles.modeTabCredit]}
-              onPress={() => setMode('credit')}
-            >
-              <Text
-                style={[styles.modeTabText, mode === 'credit' && styles.modeTabTextActive]}
-              >
-                Lend (Credit)
-              </Text>
-            </TouchableOpacity>
+            {!isEditMode && (
+              <>
+                <TouchableOpacity
+                  style={[styles.modeTab, mode === 'credit' && styles.modeTabCredit]}
+                  onPress={() => setMode('credit')}
+                >
+                  <Text
+                    style={[styles.modeTabText, mode === 'credit' && styles.modeTabTextActive]}
+                  >
+                    Lend (Credit)
+                  </Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.modeTab, mode === 'debt' && styles.modeTabDebt]}
-              onPress={() => setMode('debt')}
-            >
-              <Text
-                style={[styles.modeTabText, mode === 'debt' && styles.modeTabTextActive]}
-              >
-                Borrow (Debt)
-              </Text>
-            </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modeTab, mode === 'debt' && styles.modeTabDebt]}
+                  onPress={() => setMode('debt')}
+                >
+                  <Text
+                    style={[styles.modeTabText, mode === 'debt' && styles.modeTabTextActive]}
+                  >
+                    Borrow (Debt)
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
           <ScrollView
@@ -516,18 +794,45 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             contentContainerStyle={styles.formScrollContent}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            bounces={false}
+            overScrollMode="never"
           >
             {/* Amount Input */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>AMOUNT (₹) *</Text>
-              <TextInput
-                style={styles.amountInput}
-                placeholder="0.00"
-                placeholderTextColor={colors.slate[400]}
-                keyboardType="numeric"
-                value={amount}
-                onChangeText={setAmount}
-              />
+              <Text style={styles.inputLabel}>AMOUNT *</Text>
+              <View
+                style={[
+                  styles.amountInputWrapper,
+                  focusedField === 'amount' &&
+                    (mode === 'income'
+                      ? styles.amountFocusedIncome
+                      : mode === 'expense'
+                      ? styles.amountFocusedExpense
+                      : styles.inputFocused),
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.currencyPrefix,
+                    mode === 'income' && { color: colors.income.text },
+                    mode === 'expense' && { color: colors.expense.text },
+                  ]}
+                >
+                  ₹
+                </Text>
+                <TextInput
+                  ref={amountInputRef}
+                  style={styles.amountInput}
+                  placeholder="0.00"
+                  placeholderTextColor={colors.slate[400]}
+                  keyboardType="decimal-pad"
+                  returnKeyType="next"
+                  value={amount}
+                  onChangeText={handleAmountChange}
+                  onFocus={() => setFocusedField('amount')}
+                  onBlur={() => setFocusedField((prev) => (prev === 'amount' ? null : prev))}
+                />
+              </View>
             </View>
 
             {/* Dynamic Field 1: Title (Income/Expense) or Person Details (Credit/Debt) */}
@@ -541,16 +846,18 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       : 'PERSON NAME (WHO LENT YOU MONEY?) *'}
                   </Text>
 
-                  <View style={styles.personInputContainer}>
-                    <User size={18} color={colors.slate[400]} style={styles.inputLeftIcon} />
+                  <View style={[styles.personInputContainer, focusedField === 'personName' && styles.inputFocused]}>
+                    <User size={18} color="#64748B" style={styles.inputLeftIcon} />
                     <TextInput
                       style={styles.textInputWithIcon}
                       placeholder="Enter person's name"
-                      placeholderTextColor={colors.slate[400]}
+                      placeholderTextColor="#64748B"
                       value={personName}
                       onChangeText={handlePersonNameChange}
                       autoCapitalize="words"
                       returnKeyType="next"
+                      onFocus={() => setFocusedField('personName')}
+                      onBlur={() => setFocusedField((prev) => (prev === 'personName' ? null : prev))}
                     />
                     {selectedPersonId ? (
                       <View style={styles.linkedBadge}>
@@ -579,15 +886,17 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   <Text style={styles.inputLabel}>
                     PHONE NUMBER (FOR WHATSAPP / SMS REMINDERS)
                   </Text>
-                  <View style={styles.personInputContainer}>
-                    <Phone size={18} color={colors.slate[400]} style={styles.inputLeftIcon} />
+                  <View style={[styles.personInputContainer, focusedField === 'personPhone' && styles.inputFocused]}>
+                    <Phone size={18} color="#64748B" style={styles.inputLeftIcon} />
                     <TextInput
                       style={styles.textInputWithIcon}
                       placeholder="10-digit mobile number (optional)"
-                      placeholderTextColor={colors.slate[400]}
+                      placeholderTextColor="#64748B"
                       keyboardType="phone-pad"
                       value={personPhone}
                       onChangeText={setPersonPhone}
+                      onFocus={() => setFocusedField('personPhone')}
+                      onBlur={() => setFocusedField((prev) => (prev === 'personPhone' ? null : prev))}
                     />
                     {personPhone ? (
                       <TouchableOpacity
@@ -595,7 +904,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                         style={styles.clearPhoneBtn}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
-                        <X size={14} color={colors.slate[400]} />
+                        <X size={14} color="#64748B" />
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -615,16 +924,78 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   {mode === 'income' ? 'INCOME SOURCE / TITLE *' : 'TRANSACTION TITLE / PURPOSE *'}
                 </Text>
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, focusedField === 'title' && styles.inputFocused]}
                   placeholder={
                     mode === 'income'
                       ? 'e.g. Monthly Salary, Freelance project, Dividend...'
                       : 'e.g. Grocery shopping, Electricity bill, Dinner...'
                   }
-                  placeholderTextColor={colors.slate[400]}
+                  placeholderTextColor="#64748B"
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={(val) => {
+                    setTitle(val);
+                    setShowTitleSuggestions(val.trim().length > 0);
+                  }}
+                  onFocus={() => {
+                    setFocusedField('title');
+                    if (title.trim().length > 0) {
+                      setShowTitleSuggestions(true);
+                    }
+                  }}
+                  onBlur={() => {
+                    setFocusedField((prev) => (prev === 'title' ? null : prev));
+                    setTimeout(() => setShowTitleSuggestions(false), 150);
+                  }}
                 />
+
+                {titleSuggestions.length > 0 && (
+                  <View style={styles.suggestionBox}>
+                    <ScrollView
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                      showsVerticalScrollIndicator={false}
+                      style={styles.suggestionScroll}
+                    >
+                      {titleSuggestions.map((item, idx) => {
+                        const cat = categories.find(
+                          (c) => c.id === item.categoryId && c.type === mode
+                        );
+                        const sub = cat?.subcategories?.find(
+                          (s) =>
+                            (item.subcategoryId && s.id === item.subcategoryId) ||
+                            (item.subcategoryName &&
+                              s.name.trim().toLowerCase() ===
+                                item.subcategoryName.trim().toLowerCase())
+                        );
+                        const categoryLabel = cat
+                          ? sub
+                            ? `${cat.name} • ${sub.name}`
+                            : cat.name
+                          : item.subcategoryName || 'Uncategorized';
+
+                        return (
+                          <TouchableOpacity
+                            key={item.key}
+                            style={[
+                              styles.suggestionItem,
+                              idx === titleSuggestions.length - 1 && styles.suggestionItemLast,
+                            ]}
+                            onPress={() => handleSelectTitleSuggestion(item)}
+                            activeOpacity={0.7}
+                          >
+                            <History size={14} color="#64748B" style={{ flexShrink: 0 }} />
+                            <View style={styles.suggestionTextCol}>
+                              {renderHighlightedTitle(item.title, title)}
+                              <Text style={styles.suggestionCategory} numberOfLines={1}>
+                                {categoryLabel}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
               </View>
             )}
 
@@ -648,27 +1019,36 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <Text style={styles.inputLabel}>
                   {mode === 'income' ? 'DEPOSITED TO ACCOUNT' : 'PAID FROM ACCOUNT'}
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
-                  {accounts.map((a) => (
-                    <TouchableOpacity
-                      key={a.id}
-                      style={[
-                        styles.accPill,
-                        accountId === a.id && styles.accPillActive,
-                      ]}
-                      onPress={() => setAccountId(a.id)}
-                    >
-                      <Text
-                        style={[
-                          styles.accPillText,
-                          accountId === a.id && styles.accPillTextActive,
-                        ]}
-                      >
-                        {a.name}
+                <TouchableOpacity
+                  style={[
+                    styles.accountDropdownBtn,
+                    isAccountModalVisible && styles.inputFocused,
+                  ]}
+                  onPress={() => {
+                    setAccountSearchQuery('');
+                    setIsAccountModalVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.accountIconBadge}>
+                    {renderAccountIcon(
+                      selectedAccount?.type || 'cash',
+                      colors.brand[700],
+                      17
+                    )}
+                  </View>
+                  <View style={styles.accountDropdownTextCol}>
+                    <Text style={styles.accountDropdownName}>
+                      {selectedAccount?.name || 'Select Account'}
+                    </Text>
+                    {selectedAccount && (
+                      <Text style={styles.accountDropdownType}>
+                        {getAccountTypeLabel(selectedAccount.type)}
                       </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                    )}
+                  </View>
+                  <ChevronDown size={18} color={colors.slate[500]} style={{ flexShrink: 0 }} />
+                </TouchableOpacity>
               </View>
             )}
 
@@ -689,17 +1069,19 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 {mode === 'credit' || mode === 'debt' ? 'LOAN NOTES / REASON' : 'NOTES / DETAILS'}
               </Text>
               <TextInput
-                style={[styles.textInput, styles.notesInput]}
+                style={[styles.textInput, styles.notesInput, focusedField === 'notes' && styles.inputFocused]}
                 placeholder={
                   mode === 'credit' || mode === 'debt'
                     ? 'Optional reason, terms or repayment details...'
                     : 'Optional notes or receipt reference...'
                 }
-                placeholderTextColor={colors.slate[400]}
+                placeholderTextColor="#64748B"
                 multiline
                 numberOfLines={2}
                 value={notes}
                 onChangeText={setNotes}
+                onFocus={() => setFocusedField('notes')}
+                onBlur={() => setFocusedField((prev) => (prev === 'notes' ? null : prev))}
               />
             </View>
 
@@ -793,7 +1175,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <>
                 <Check size={18} color={colors.white} />
                 <Text style={styles.submitBtnText}>
-                  Save {mode === 'credit' ? 'Credit Entry' : mode === 'debt' ? 'Debt Entry' : 'Transaction'}
+                  {isEditMode
+                    ? 'Update Transaction'
+                    : `Save ${mode === 'credit' ? 'Credit Entry' : mode === 'debt' ? 'Debt Entry' : 'Transaction'}`}
                 </Text>
               </>
             )}
@@ -811,6 +1195,115 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         }}
         onClose={() => setIsPhoneModalVisible(false)}
       />
+
+      {/* Searchable Account Selector Modal */}
+      <Modal
+        visible={isAccountModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setIsAccountModalVisible(false)}
+      >
+        <View style={styles.accountModalBackdrop}>
+          <View
+            style={[
+              styles.accountModalCard,
+              { maxWidth: Math.min(windowWidth - 32, 420) },
+            ]}
+          >
+            <View style={styles.accountModalHeader}>
+              <Text style={styles.accountModalTitle}>
+                {mode === 'income' ? 'Deposit To Account' : 'Pay From Account'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsAccountModalVisible(false)}
+                style={styles.closeBtn}
+                activeOpacity={0.7}
+              >
+                <X size={18} color={colors.slate[600]} />
+              </TouchableOpacity>
+            </View>
+
+            {accounts.length > 4 && (
+              <View style={styles.accountSearchBox}>
+                <Search size={16} color={colors.slate[500]} />
+                <TextInput
+                  style={styles.accountSearchInput}
+                  placeholder="Search accounts..."
+                  placeholderTextColor={colors.slate[500]}
+                  value={accountSearchQuery}
+                  onChangeText={setAccountSearchQuery}
+                  autoCapitalize="none"
+                />
+                {!!accountSearchQuery && (
+                  <TouchableOpacity onPress={() => setAccountSearchQuery('')}>
+                    <X size={15} color={colors.slate[400]} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            <ScrollView
+              style={styles.accountModalList}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filteredAccounts.map((acc) => {
+                const isSelected = acc.id === (selectedAccount?.id || accountId);
+                return (
+                  <TouchableOpacity
+                    key={acc.id}
+                    style={[
+                      styles.accountOptionRow,
+                      isSelected && styles.accountOptionRowSelected,
+                    ]}
+                    onPress={() => {
+                      setAccountId(acc.id);
+                      setIsAccountModalVisible(false);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <View
+                      style={[
+                        styles.accountIconBadge,
+                        isSelected && styles.accountIconBadgeSelected,
+                      ]}
+                    >
+                      {renderAccountIcon(
+                        acc.type,
+                        isSelected ? colors.brand[700] : colors.slate[600],
+                        17
+                      )}
+                    </View>
+                    <View style={styles.accountDropdownTextCol}>
+                      <Text
+                        style={[
+                          styles.accountOptionName,
+                          isSelected && styles.accountOptionNameSelected,
+                        ]}
+                      >
+                        {acc.name}
+                      </Text>
+                      <Text style={styles.accountDropdownType}>
+                        {getAccountTypeLabel(acc.type)}
+                      </Text>
+                    </View>
+                    {isSelected && (
+                      <View style={styles.accountCheckCircle}>
+                        <Check size={13} color={colors.white} strokeWidth={3} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+              {filteredAccounts.length === 0 && (
+                <Text style={styles.emptyAccountsText}>
+                  No accounts match "{accountSearchQuery}"
+                </Text>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 };
@@ -914,7 +1407,7 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   formScroll: {
-    maxHeight: 460,
+    flexShrink: 1,
   },
   formScrollContent: {
     paddingBottom: 16,
@@ -929,33 +1422,100 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     letterSpacing: 0.5,
   },
-  amountInput: {
-    backgroundColor: colors.slate[50],
-    borderWidth: 1,
-    borderColor: colors.slate[200],
+  inputFocused: {
+    borderColor: '#0284C7',
+  },
+  amountInputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
     borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    minHeight: 56,
+  },
+  amountFocusedIncome: {
+    borderColor: colors.income.solid,
+  },
+  amountFocusedExpense: {
+    borderColor: colors.expense.solid,
+  },
+  currencyPrefix: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: colors.slate[700],
+    marginRight: 8,
+    flexShrink: 0,
+  },
+  amountInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 10,
     fontSize: 24,
     fontWeight: '900',
-    color: colors.slate[900],
+    color: '#0F172A',
   },
   textInput: {
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 13,
-    color: colors.slate[900],
+    color: '#0F172A',
+  },
+  suggestionBox: {
+    marginTop: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    overflow: 'hidden',
+    maxHeight: 220,
+  },
+  suggestionScroll: {
+    maxHeight: 220,
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  suggestionItemLast: {
+    borderBottomWidth: 0,
+  },
+  suggestionTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  suggestionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  suggestionTitleMatch: {
+    backgroundColor: '#E0F2FE',
+    color: '#0369A1',
+    fontWeight: '800',
+  },
+  suggestionCategory: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
   },
   personInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
-    borderWidth: 1.5,
-    borderColor: colors.slate[200],
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 12,
     height: 48,
@@ -1003,8 +1563,138 @@ const styles = StyleSheet.create({
     color: colors.income.text,
   },
   notesInput: {
-    height: 60,
+    minHeight: 48,
+    maxHeight: 110,
     textAlignVertical: 'top',
+  },
+  accountDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 50,
+    gap: 10,
+  },
+  accountIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: colors.brand[50],
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  accountIconBadgeSelected: {
+    backgroundColor: colors.brand[100],
+  },
+  accountDropdownTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  accountDropdownName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.slate[900],
+  },
+  accountDropdownType: {
+    fontSize: 11,
+    color: colors.slate[500],
+    marginTop: 1,
+  },
+  accountModalBackdrop: {
+    flex: 1,
+    backgroundColor: colors.backdrop,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  accountModalCard: {
+    width: '100%',
+    maxHeight: '75%',
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+  },
+  accountModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  accountModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.slate[900],
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
+  },
+  accountSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.slate[50],
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 10,
+    gap: 8,
+  },
+  accountSearchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13,
+    color: colors.slate[900],
+    paddingVertical: 0,
+  },
+  accountModalList: {
+    maxHeight: 340,
+  },
+  accountOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.slate[200],
+    backgroundColor: colors.white,
+    marginBottom: 8,
+    gap: 10,
+  },
+  accountOptionRowSelected: {
+    backgroundColor: colors.brand[50],
+    borderColor: colors.brand[200],
+  },
+  accountOptionName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.slate[800],
+  },
+  accountOptionNameSelected: {
+    color: colors.brand[700],
+  },
+  accountCheckCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.brand[600],
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  emptyAccountsText: {
+    textAlign: 'center',
+    fontSize: 13,
+    color: colors.slate[500],
+    paddingVertical: 20,
   },
   catScroll: {
     flexDirection: 'row',
@@ -1020,7 +1710,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   catPillActive: {
-    backgroundColor: colors.slate[800],
+    backgroundColor: '#E0F2FE',
   },
   catDot: {
     width: 8,
@@ -1033,17 +1723,17 @@ const styles = StyleSheet.create({
     color: colors.slate[700],
   },
   catPillTextActive: {
-    color: colors.white,
+    color: '#0369A1',
   },
   accPill: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     marginRight: 8,
   },
   accPillActive: {
-    backgroundColor: colors.brand[600],
+    backgroundColor: '#E0F2FE',
   },
   accPillText: {
     fontSize: 11,
@@ -1051,7 +1741,7 @@ const styles = StyleSheet.create({
     color: colors.slate[700],
   },
   accPillTextActive: {
-    color: colors.white,
+    color: '#0369A1',
   },
   dualRow: {
     flexDirection: 'row',
@@ -1064,9 +1754,9 @@ const styles = StyleSheet.create({
   iconInput: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 12,
     gap: 8,
@@ -1087,17 +1777,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.brand[50],
+    backgroundColor: '#EFF6FF',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.brand[100],
+    borderColor: '#DBEAFE',
     paddingVertical: 10,
     gap: 6,
   },
   attachBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.brand[700],
+    color: '#0369A1',
   },
   previewGrid: {
     flexDirection: 'row',

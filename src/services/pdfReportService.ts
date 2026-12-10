@@ -36,6 +36,8 @@ export interface PdfReportFilterOptions {
   userName?: string;
   userEmail?: string;
   openingBalance?: number;
+  preFilteredTransactions?: Transaction[];
+  appliedFiltersSummary?: string[];
 }
 
 export interface GeneratedPdfResult {
@@ -83,30 +85,32 @@ export function filterReportData(
   } = options;
 
   // 1. Filter Transactions (Finance)
-  const filteredTransactions = transactions.filter((tx) => {
-    // Exclude if outside date range
-    if (startDate && tx.transactionDate < startDate) return false;
-    if (endDate && tx.transactionDate > endDate) return false;
+  const filteredTransactions = options.preFilteredTransactions
+    ? [...options.preFilteredTransactions]
+    : transactions.filter((tx) => {
+        // Exclude if outside date range
+        if (startDate && tx.transactionDate < startDate) return false;
+        if (endDate && tx.transactionDate > endDate) return false;
 
-    // Report Type specific filtering
-    if (reportType === 'income' && tx.type !== 'income') return false;
-    if (reportType === 'expense' && tx.type !== 'expense') return false;
-    if (reportType === 'khata') return false; // Khata report only shows Khata records
+        // Report Type specific filtering
+        if (reportType === 'income' && tx.type !== 'income') return false;
+        if (reportType === 'expense' && tx.type !== 'expense') return false;
+        if (reportType === 'khata') return false; // Khata report only shows Khata records
 
-    // User selected transaction type filter
-    if (transactionTypeFilter !== 'all' && tx.type !== transactionTypeFilter) return false;
+        // User selected transaction type filter
+        if (transactionTypeFilter !== 'all' && tx.type !== transactionTypeFilter) return false;
 
-    // Category filter
-    if (selectedCategoryId && tx.categoryId !== selectedCategoryId) return false;
+        // Category filter
+        if (selectedCategoryId && tx.categoryId !== selectedCategoryId) return false;
 
-    // Subcategory filter
-    if (selectedSubcategoryName && tx.subcategoryName !== selectedSubcategoryName) return false;
+        // Subcategory filter
+        if (selectedSubcategoryName && tx.subcategoryName !== selectedSubcategoryName) return false;
 
-    // Account filter
-    if (selectedAccountId && tx.accountId !== selectedAccountId) return false;
+        // Account filter
+        if (selectedAccountId && tx.accountId !== selectedAccountId) return false;
 
-    return true;
-  });
+        return true;
+      });
 
   // Sort transactions chronologically (oldest to newest for statement ledger)
   filteredTransactions.sort((a, b) => {
@@ -832,6 +836,12 @@ export function generateReportHtml(
             <div style="font-size: 13px; font-weight: 800; color: #0284c7;">${data.totalRecords} Entries</div>
           </div>
         </div>
+
+        ${options.appliedFiltersSummary && options.appliedFiltersSummary.length > 0 ? `
+        <div style="background: #EFF6FF; border: 1px solid #BAE6FD; border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; font-size: 11px; color: #0369A1;">
+          <strong>Applied Filters:</strong> ${options.appliedFiltersSummary.join(' &bull; ')}
+        </div>
+        ` : ''}
 
         <!-- Executive Financial KPI Cards -->
         <div class="kpi-container">

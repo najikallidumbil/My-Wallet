@@ -247,8 +247,8 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
                 icon={<AlertTriangle size={15} color={colors.slate[400]} />}
                 customValue={
                   <View style={styles.noOverdueRow}>
-                    <CheckCircle2 size={15} color={colors.income.text} />
-                    <Text style={styles.noOverdueText} numberOfLines={1}>
+                    <CheckCircle2 size={14} color={colors.income.text} style={{ flexShrink: 0 }} />
+                    <Text style={styles.noOverdueText} numberOfLines={2}>
                       No overdue payments
                     </Text>
                   </View>
@@ -261,7 +261,12 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
                 variant="overdue"
                 icon={<AlertTriangle size={15} color={colors.expense.solid} />}
                 customValue={
-                  <Text style={styles.amountOverdueText} numberOfLines={1}>
+                  <Text
+                    style={styles.amountOverdueText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
                     {overdueCount} Overdue
                   </Text>
                 }
@@ -290,10 +295,10 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               activeOpacity={0.75}
             >
               <View style={[styles.quickActionIconCircle, styles.giveIconCircle]}>
-                <ArrowUpRight size={17} color="#0284c7" strokeWidth={2.4} />
+                <ArrowUpRight size={17} color="#0369A1" strokeWidth={2.4} />
               </View>
               <Text
-                style={[styles.quickActionCardText, isNarrowMobile && styles.quickActionCardTextNarrow]}
+                style={[styles.quickActionCardText, { color: '#0369A1' }, isNarrowMobile && styles.quickActionCardTextNarrow]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
@@ -307,10 +312,10 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               activeOpacity={0.75}
             >
               <View style={[styles.quickActionIconCircle, styles.receiveIconCircle]}>
-                <ArrowDownLeft size={17} color="#059669" strokeWidth={2.4} />
+                <ArrowDownLeft size={17} color="#047857" strokeWidth={2.4} />
               </View>
               <Text
-                style={[styles.quickActionCardText, isNarrowMobile && styles.quickActionCardTextNarrow]}
+                style={[styles.quickActionCardText, { color: '#047857' }, isNarrowMobile && styles.quickActionCardTextNarrow]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
@@ -480,7 +485,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               onPress={() => setFilterType('overdue')}
             >
               <AlertTriangle size={12} color={filterType === 'overdue' ? colors.white : colors.expense.solid} />
-              <Text style={[styles.filterPillText, filterType === 'overdue' && styles.filterPillTextActive]}>
+              <Text style={[styles.filterPillText, filterType === 'overdue' && styles.filterPillTextActiveInverse]}>
                 Overdue ({overdueCount})
               </Text>
             </TouchableOpacity>
@@ -489,7 +494,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               style={[styles.filterPill, filterType === 'upcoming' && styles.filterPillActive]}
               onPress={() => setFilterType('upcoming')}
             >
-              <Clock size={12} color={filterType === 'upcoming' ? colors.white : colors.slate[600]} />
+              <Clock size={12} color={filterType === 'upcoming' ? '#0369A1' : '#475569'} />
               <Text style={[styles.filterPillText, filterType === 'upcoming' && styles.filterPillTextActive]}>
                 Upcoming Dues
               </Text>
@@ -500,7 +505,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               onPress={() => setFilterType('settled')}
             >
               <CheckCircle2 size={12} color={filterType === 'settled' ? colors.white : colors.income.solid} />
-              <Text style={[styles.filterPillText, filterType === 'settled' && styles.filterPillTextActive]}>
+              <Text style={[styles.filterPillText, filterType === 'settled' && styles.filterPillTextActiveInverse]}>
                 Fully Settled
               </Text>
             </TouchableOpacity>
@@ -509,7 +514,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
               style={[styles.filterPill, showArchived && styles.filterPillActive]}
               onPress={() => setShowArchived((v) => !v)}
             >
-              <Archive size={12} color={showArchived ? colors.white : colors.slate[500]} />
+              <Archive size={12} color={showArchived ? '#0369A1' : '#475569'} />
               <Text style={[styles.filterPillText, showArchived && styles.filterPillTextActive]}>
                 {showArchived ? 'Showing Archived' : 'Archived'}
               </Text>
@@ -712,7 +717,7 @@ export const KhataScreen: React.FC<KhataScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.background,
   },
   content: {
     paddingBottom: 90,
@@ -752,11 +757,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     gap: 9,
-    shadowColor: colors.slate[900],
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
   },
   quickActionCardNarrow: {
     paddingVertical: 10,
@@ -782,18 +782,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   giveCard: {
-    backgroundColor: '#f0f9ff',
-    borderColor: '#bae6fd',
+    backgroundColor: '#EFF6FF',
+    borderColor: '#DBEAFE',
   },
   giveIconCircle: {
-    backgroundColor: '#e0f2fe',
+    backgroundColor: '#DBEAFE',
   },
   receiveCard: {
-    backgroundColor: '#ecfdf5',
-    borderColor: '#a7f3d0',
+    backgroundColor: '#ECFDF5',
+    borderColor: '#D1FAE5',
   },
   receiveIconCircle: {
-    backgroundColor: '#d1fae5',
+    backgroundColor: '#D1FAE5',
   },
   utilRowWide: {
     flexDirection: 'row',
@@ -822,38 +822,38 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   addPersonBtn: {
-    backgroundColor: colors.brand[50],
-    borderColor: colors.brand[200],
+    backgroundColor: colors.white,
+    borderColor: colors.slate[200],
   },
   addPersonBtnText: {
-    color: colors.brand[800],
+    color: '#0369A1',
     fontSize: 12,
     fontWeight: '800',
   },
   bulkRemindBtn: {
-    backgroundColor: '#dcfce7',
-    borderColor: '#bbf7d0',
+    backgroundColor: colors.white,
+    borderColor: colors.slate[200],
   },
   bulkRemindBtnText: {
-    color: '#15803d',
+    color: '#047857',
     fontSize: 12,
     fontWeight: '800',
   },
   historyBtn: {
-    backgroundColor: colors.slate[100],
-    borderColor: colors.slate[300],
+    backgroundColor: colors.white,
+    borderColor: colors.slate[200],
   },
   historyBtnText: {
-    color: colors.slate[800],
+    color: colors.slate[600],
     fontSize: 12,
     fontWeight: '800',
   },
   pdfBtn: {
-    backgroundColor: '#f0f9ff',
-    borderColor: '#bae6fd',
+    backgroundColor: colors.white,
+    borderColor: colors.slate[200],
   },
   pdfBtnText: {
-    color: '#0369a1',
+    color: '#0369A1',
     fontSize: 12,
     fontWeight: '800',
   },
@@ -882,17 +882,19 @@ const styles = StyleSheet.create({
   noOverdueRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 1,
   },
   noOverdueText: {
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '700',
     color: colors.slate[800],
     flex: 1,
+    flexShrink: 1,
   },
   amountOverdueText: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '900',
     color: colors.expense.text,
     letterSpacing: -0.5,
@@ -930,7 +932,7 @@ const styles = StyleSheet.create({
     minWidth: 180,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.white,
     borderRadius: 14,
     paddingHorizontal: 12,
     borderWidth: 1,
@@ -947,7 +949,9 @@ const styles = StyleSheet.create({
   sortToggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[100],
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.slate[200],
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 14,
@@ -957,7 +961,7 @@ const styles = StyleSheet.create({
   sortToggleText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[700],
+    color: colors.slate[600],
   },
   sortDropdown: {
     backgroundColor: colors.slate[50],
@@ -1005,25 +1009,28 @@ const styles = StyleSheet.create({
   },
   filterPillsScroll: {
     flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    padding: 3,
   },
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[100],
+    backgroundColor: 'transparent',
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 12,
-    marginRight: 8,
+    borderRadius: 10,
+    marginRight: 4,
     gap: 5,
   },
   filterPillActive: {
-    backgroundColor: colors.slate[800],
+    backgroundColor: '#E0F2FE',
   },
   filterPillActiveCredit: {
-    backgroundColor: colors.receivable.solid,
+    backgroundColor: '#E0F2FE',
   },
   filterPillActiveDebt: {
-    backgroundColor: colors.payable.solid,
+    backgroundColor: '#E0F2FE',
   },
   filterPillActiveDanger: {
     backgroundColor: colors.expense.solid,
@@ -1034,10 +1041,15 @@ const styles = StyleSheet.create({
   filterPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[600],
+    color: '#475569',
   },
   filterPillTextActive: {
+    color: '#0369A1',
+    fontWeight: '800',
+  },
+  filterPillTextActiveInverse: {
     color: colors.white,
+    fontWeight: '800',
   },
   resultsInfoRow: {
     flexDirection: 'row',
@@ -1080,7 +1092,7 @@ const styles = StyleSheet.create({
   },
   emptySub: {
     fontSize: 12,
-    color: colors.slate[400],
+    color: colors.slate[500],
     textAlign: 'center',
     maxWidth: 280,
     lineHeight: 18,
@@ -1109,16 +1121,11 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
     gap: 12,
   },
   personCardOverdue: {
-    borderColor: colors.expense.border,
-    backgroundColor: '#fffafa',
+    borderColor: colors.slate[200],
+    backgroundColor: colors.white,
   },
   personCardLeft: {
     flexDirection: 'row',
@@ -1224,7 +1231,7 @@ const styles = StyleSheet.create({
   },
   metaDate: {
     fontSize: 10,
-    color: colors.slate[400],
+    color: colors.slate[500],
     fontWeight: '500',
   },
   metaDue: {
@@ -1248,25 +1255,25 @@ const styles = StyleSheet.create({
   },
   personAmountLabel: {
     fontSize: 10,
-    color: colors.slate[400],
+    color: colors.slate[500],
     fontWeight: '600',
     marginBottom: 4,
   },
   remindBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#dcfce7',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
     gap: 4,
     borderWidth: 1,
-    borderColor: '#bbf7d0',
+    borderColor: '#D1FAE5',
   },
   remindBtnText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#15803d',
+    color: '#047857',
   },
   textReceivable: {
     color: colors.receivable.text,

@@ -541,10 +541,10 @@ const styles = StyleSheet.create({
   logoTouchable: {
     marginBottom: 12,
     shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
   },
   logoImage: {
     width: 60,
@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
   brandTagline: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.slate[400],
+    color: colors.slate[500],
     letterSpacing: 0.3,
     marginTop: 3,
   },

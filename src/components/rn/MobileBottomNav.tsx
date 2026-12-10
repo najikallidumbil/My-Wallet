@@ -33,12 +33,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       >
         <TrendingUp
           size={20}
-          color={currentMode === 'income_expense' ? colors.income.text : colors.slate[400]}
+          color={currentMode === 'income_expense' ? colors.brand[700] : colors.slate[500]}
         />
         <Text
           style={[
             styles.navLabel,
-            currentMode === 'income_expense' && styles.navLabelIncome,
+            currentMode === 'income_expense' && styles.navLabelActive,
           ]}
         >
           Finance
@@ -54,7 +54,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <View style={styles.iconWrapper}>
           <Users
             size={20}
-            color={currentMode === 'khata_book' ? colors.receivable.text : colors.slate[400]}
+            color={currentMode === 'khata_book' ? colors.brand[700] : colors.slate[500]}
           />
           {overdueCount > 0 && (
             <View style={styles.badge}>
@@ -65,7 +65,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <Text
           style={[
             styles.navLabel,
-            currentMode === 'khata_book' && styles.navLabelKhata,
+            currentMode === 'khata_book' && styles.navLabelActive,
           ]}
         >
           Khata
@@ -90,12 +90,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       >
         <PieChart
           size={20}
-          color={currentMode === 'financial_overview' ? colors.overview.text : colors.slate[400]}
+          color={currentMode === 'financial_overview' ? colors.brand[700] : colors.slate[500]}
         />
         <Text
           style={[
             styles.navLabel,
-            currentMode === 'financial_overview' && styles.navLabelOverview,
+            currentMode === 'financial_overview' && styles.navLabelActive,
           ]}
         >
           Overview
@@ -108,7 +108,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onPress={onOpenSettings}
         activeOpacity={0.7}
       >
-        <Settings size={20} color={colors.slate[400]} />
+        <Settings size={20} color={colors.slate[500]} />
         <Text style={styles.navLabel}>Settings</Text>
       </TouchableOpacity>
     </View>
@@ -124,11 +124,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.slate[200],
     paddingTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 8,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 3,
+    elevation: 0,
   },
   navItem: {
     flex: 1,
@@ -160,18 +160,10 @@ const styles = StyleSheet.create({
   navLabel: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[400],
+    color: colors.slate[500],
   },
-  navLabelIncome: {
-    color: colors.income.text,
-    fontWeight: '800',
-  },
-  navLabelKhata: {
-    color: colors.receivable.text,
-    fontWeight: '800',
-  },
-  navLabelOverview: {
-    color: colors.overview.text,
+  navLabelActive: {
+    color: colors.brand[700],
     fontWeight: '800',
   },
   centerAddBtn: {
@@ -183,9 +175,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: -18,
     shadowColor: colors.brand[600],
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 5,
+    elevation: 3,
   },
 });

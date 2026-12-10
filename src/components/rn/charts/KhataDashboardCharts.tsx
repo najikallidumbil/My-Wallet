@@ -483,21 +483,16 @@ export const KhataDashboardCharts: React.FC<KhataDashboardChartsProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
+    borderColor: '#E2E8F0',
     gap: 12,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 12,
     padding: 3,
     gap: 2,
@@ -510,20 +505,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   tabActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   tabText: {
     fontSize: 10,
     fontWeight: '700',
-    color: colors.slate[500],
+    color: '#475569',
   },
   tabTextActive: {
-    color: colors.slate[900],
+    color: '#0369A1',
     fontWeight: '800',
   },
   chartContainer: {

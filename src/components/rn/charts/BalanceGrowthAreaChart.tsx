@@ -56,12 +56,13 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
   }, [transactions, currentBalance, startDate, endDate, grouping]);
 
   const chartHeight = 180;
-  const paddingLeft = 38;
-  const paddingRight = 16;
+  const svgWidth = Math.max(240, containerWidth - 28);
+  const paddingLeft = 42;
+  const paddingRight = 24;
   const paddingTop = 24;
   const paddingBottom = 30;
 
-  const innerWidth = Math.max(100, containerWidth - paddingLeft - paddingRight);
+  const innerWidth = Math.max(100, svgWidth - paddingLeft - paddingRight);
   const innerHeight = chartHeight - paddingTop - paddingBottom;
 
   // Values array based on selected metric
@@ -200,7 +201,7 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
               activeOpacity={0.7}
             >
               <Text style={[styles.groupingText, grouping === g && styles.groupingTextActive]}>
-                {g.charAt(0).toUpperCase() + g.slice(1, 2)}
+                {g === 'daily' ? 'Daily' : g === 'monthly' ? 'Monthly' : 'Yearly'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -222,6 +223,9 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
               styles.metricTabText,
               viewMetric === 'balance' && styles.metricTabTextActive,
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
           >
             Total Balance ({formatRupees(currentBalance)})
           </Text>
@@ -239,6 +243,9 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
               styles.metricTabText,
               viewMetric === 'savings' && styles.metricTabTextActive,
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
           >
             Net Period Savings
           </Text>
@@ -249,7 +256,7 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
       {activeCoord ? (
         <View style={styles.tooltipCard}>
           <View style={styles.tooltipHeader}>
-            <Calendar size={11} color={colors.slate[400]} />
+            <Calendar size={11} color="#E2E8F0" />
             <Text style={styles.tooltipDate}>{activeCoord.fullDate}</Text>
           </View>
           <View style={styles.tooltipContent}>
@@ -259,7 +266,7 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
             <Text
               style={[
                 styles.tooltipAmount,
-                { color: activeCoord.val >= 0 ? colors.income.text : colors.expense.text },
+                { color: activeCoord.val >= 0 ? '#6EE7B7' : '#FDA4AF' },
               ]}
             >
               {activeCoord.val >= 0 ? '+' : ''}
@@ -276,13 +283,13 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
 
       {/* SVG Curve with PanResponder */}
       <View style={styles.chartContainer} {...panResponder.panHandlers}>
-        <Svg width={containerWidth - 28} height={chartHeight}>
+        <Svg width={svgWidth} height={chartHeight}>
           <Defs>
             <LinearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
               <Stop
                 offset="0%"
                 stopColor={isPositiveGrowth ? colors.income.solid : colors.brand[500]}
-                stopOpacity="0.36"
+                stopOpacity="0.10"
               />
               <Stop
                 offset="80%"
@@ -316,7 +323,11 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
                   textAnchor="end"
                   fontWeight="600"
                 >
-                  {val >= 1000 ? `${Math.round(val / 1000)}k` : val}
+                  {val >= 100000
+                    ? `${(val / 100000).toFixed(1)}L`
+                    : val >= 1000
+                    ? `${val % 1000 === 0 ? val / 1000 : (val / 1000).toFixed(1)}k`
+                    : val}
                 </SvgText>
               </G>
             );
@@ -365,30 +376,57 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
             </G>
           )}
 
-          {/* X Axis Labels */}
-          {coords.map((p, idx) => {
-            const showLabel =
-              coords.length <= 7 ||
-              idx === 0 ||
-              idx === coords.length - 1 ||
-              idx % Math.ceil(coords.length / 5) === 0;
+          {/* X Axis Labels with Pixel-Distance Collision Detection */}
+          {(() => {
+            if (coords.length === 0) return null;
+            const minLabelGap = 46;
+            const selectedIndices = new Set<number>();
+            selectedIndices.add(0);
 
-            if (!showLabel) return null;
+            if (coords.length > 1) {
+              const firstX = coords[0].x;
+              const lastIdx = coords.length - 1;
+              const lastX = coords[lastIdx].x;
+              let prevShownX = firstX;
 
-            return (
-              <SvgText
-                key={idx}
-                x={p.x}
-                y={paddingTop + innerHeight + 16}
-                fontSize="9"
-                fill={activeIndex === idx ? colors.brand[600] : colors.slate[400]}
-                fontWeight={activeIndex === idx ? '800' : '600'}
-                textAnchor="middle"
-              >
-                {p.label}
-              </SvgText>
-            );
-          })}
+              for (let i = 1; i < lastIdx; i++) {
+                const currX = coords[i].x;
+                if (currX - prevShownX >= minLabelGap && lastX - currX >= minLabelGap) {
+                  selectedIndices.add(i);
+                  prevShownX = currX;
+                }
+              }
+
+              if (lastX - firstX >= 32) {
+                selectedIndices.add(lastIdx);
+              }
+            }
+
+            return coords.map((p, idx) => {
+              if (!selectedIndices.has(idx)) return null;
+
+              const anchor =
+                coords.length > 1 && idx === 0
+                  ? 'start'
+                  : coords.length > 1 && idx === coords.length - 1
+                  ? 'end'
+                  : 'middle';
+
+              return (
+                <SvgText
+                  key={idx}
+                  x={p.x}
+                  y={paddingTop + innerHeight + 16}
+                  fontSize="9"
+                  fill={activeIndex === idx ? colors.brand[600] : colors.slate[400]}
+                  fontWeight={activeIndex === idx ? '800' : '600'}
+                  textAnchor={anchor}
+                >
+                  {p.label}
+                </SvgText>
+              );
+            });
+          })()}
         </Svg>
       </View>
     </View>
@@ -397,16 +435,11 @@ export const BalanceGrowthAreaChart: React.FC<BalanceGrowthAreaChartProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 14,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#E2E8F0',
     marginBottom: 14,
   },
   header: {
@@ -419,7 +452,7 @@ const styles = StyleSheet.create({
   },
   headerTitleArea: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 185,
   },
   titleRow: {
     flexDirection: 'row',
@@ -452,7 +485,7 @@ const styles = StyleSheet.create({
   },
   groupingPills: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 10,
     padding: 2,
     gap: 2,
@@ -464,59 +497,52 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   groupingPillActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   groupingText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[500],
+    color: '#475569',
   },
   groupingTextActive: {
-    color: colors.slate[900],
+    color: '#0369A1',
     fontWeight: '800',
   },
   metricSwitcher: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    alignItems: 'stretch',
+    backgroundColor: '#F1F5F9',
     borderRadius: 10,
     padding: 3,
     marginBottom: 10,
     gap: 4,
-    flexWrap: 'wrap',
   },
   metricTab: {
     flex: 1,
-    minWidth: 130,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    minWidth: 0,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   metricTabActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   metricTabText: {
     fontSize: 11,
     fontWeight: '600',
-    color: colors.slate[500],
+    color: '#475569',
+    textAlign: 'center',
   },
   metricTabTextActive: {
-    color: colors.slate[900],
+    color: '#0369A1',
     fontWeight: '800',
   },
   tooltipCard: {
-    backgroundColor: colors.slate[900],
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#1E293B',
     borderRadius: 12,
     padding: 10,
     marginBottom: 6,
@@ -530,7 +556,7 @@ const styles = StyleSheet.create({
   tooltipDate: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[300],
+    color: '#E2E8F0',
   },
   tooltipContent: {
     flexDirection: 'row',
@@ -539,7 +565,7 @@ const styles = StyleSheet.create({
   },
   tooltipLabel: {
     fontSize: 10,
-    color: colors.slate[400],
+    color: '#E2E8F0',
     textTransform: 'uppercase',
     fontWeight: '600',
   },

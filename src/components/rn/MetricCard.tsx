@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { colors } from '../../theme/colors';
 import { formatRupees } from '../../lib/currency';
 
@@ -28,50 +28,57 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     switch (variant) {
       case 'income':
         return {
-          bg: colors.income.bg,
-          border: colors.income.border,
-          text: colors.income.text,
-          badgeBg: '#d1fae5',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#ECFDF5',
+          text: '#047857',
+          badgeBg: '#ECFDF5',
         };
       case 'expense':
         return {
-          bg: colors.expense.bg,
-          border: colors.expense.border,
-          text: colors.expense.text,
-          badgeBg: '#ffe4e6',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#FFF1F2',
+          text: '#BE123C',
+          badgeBg: '#FFF1F2',
         };
       case 'receivable':
         return {
-          bg: colors.receivable.bg,
-          border: colors.receivable.border,
-          text: colors.receivable.text,
-          badgeBg: '#e0f2fe',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#E0F2FE',
+          text: '#0369A1',
+          badgeBg: '#E0F2FE',
         };
       case 'payable':
         return {
-          bg: colors.payable.bg,
-          border: colors.payable.border,
-          text: colors.payable.text,
-          badgeBg: '#fef3c7',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#FFFBEB',
+          text: '#B45309',
+          badgeBg: '#FFFBEB',
         };
       case 'overview':
         return {
-          bg: colors.overview.bg,
-          border: colors.overview.border,
-          text: colors.overview.text,
-          badgeBg: '#e0e7ff',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#F5F3FF',
+          text: '#6D28D9',
+          badgeBg: '#F5F3FF',
         };
       case 'overdue':
         return {
-          bg: '#fff5f5',
-          border: colors.expense.border,
-          text: colors.expense.text,
-          badgeBg: '#ffe4e6',
+          bg: colors.white,
+          border: colors.slate[200],
+          iconBg: '#FFF1F2',
+          text: '#BE123C',
+          badgeBg: '#FFF1F2',
         };
       default:
         return {
           bg: colors.white,
           border: colors.slate[200],
+          iconBg: '#ECFDF5',
           text: colors.slate[900],
           badgeBg: colors.slate[100],
         };
@@ -83,8 +90,18 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   return (
     <View style={[styles.card, { backgroundColor: theme.bg, borderColor: theme.border }]}>
       <View style={styles.topRow}>
-        <Text style={styles.title} numberOfLines={1}>{title}</Text>
-        {icon && <View style={styles.iconBox}>{icon}</View>}
+        <Text
+          style={[
+            styles.title,
+            Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as any) : null,
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
+          {title}
+        </Text>
+        {icon && <View style={[styles.iconBox, { backgroundColor: theme.iconBg }]}>{icon}</View>}
         {badge && (
           <View style={[styles.badgeBox, { backgroundColor: theme.badgeBg }]}>
             <Text style={[styles.badgeText, { color: theme.text }]}>{badge}</Text>
@@ -101,6 +118,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
           style={[styles.amount, { color: theme.text }]}
           numberOfLines={1}
           adjustsFontSizeToFit
+          minimumFontScale={0.6}
         >
           {formatRupees(amount ?? 0)}
         </Text>
@@ -109,7 +127,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       {(subtitle || action) && (
         <View style={styles.bottomRow}>
           {subtitle && (
-            <Text style={styles.subtitle} numberOfLines={1}>
+            <Text style={styles.subtitle} numberOfLines={2}>
               {subtitle}
             </Text>
           )}
@@ -122,59 +140,72 @@ export const MetricCard: React.FC<MetricCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 14,
-    height: 'auto',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    flexGrow: 1,
     alignSelf: 'stretch',
-    shadowColor: '#000',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
+    shadowOpacity: 0.025,
+    shadowRadius: 6,
     elevation: 1,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    minHeight: 22,
+    marginBottom: 4,
+    gap: 4,
   },
   title: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.slate[600],
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0,
+    lineHeight: 14,
     flex: 1,
-    marginRight: 6,
+    flexShrink: 1,
+    marginRight: 2,
   },
   amount: {
-    fontSize: 20,
+    fontSize: 19,
+    lineHeight: 23,
     fontWeight: '900',
     letterSpacing: -0.5,
+    minHeight: 23,
   },
   customValueBox: {
+    minHeight: 23,
     justifyContent: 'center',
   },
   bottomRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    minHeight: 14,
+    marginTop: 2,
     gap: 6,
   },
   subtitle: {
     fontSize: 11,
+    lineHeight: 14,
     color: colors.slate[500],
     fontWeight: '500',
     flex: 1,
+    flexShrink: 1,
   },
   iconBox: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
+    width: 22,
+    height: 22,
+    borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   badgeBox: {
     paddingHorizontal: 8,

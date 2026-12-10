@@ -106,7 +106,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
       {!!label && <Text style={styles.label}>{label}</Text>}
 
       {/* ONE Single-Line Date Container */}
-      <View style={[styles.fieldRow, disabled && styles.fieldDisabled]}>
+      <View style={[styles.fieldRow, iosModalVisible && styles.fieldFocused, disabled && styles.fieldDisabled]}>
         <TouchableOpacity
           style={styles.touchArea}
           onPress={handleOpenPicker}
@@ -115,7 +115,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
         >
           <Calendar
             size={14}
-            color={hasValue ? colors.payable.text : colors.slate[400]}
+            color="#64748B"
             style={styles.calendarIcon}
           />
 
@@ -156,7 +156,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
             onPress={handleClear}
             activeOpacity={0.7}
           >
-            <X size={14} color={colors.slate[400]} />
+            <X size={14} color="#64748B" />
           </TouchableOpacity>
         )}
 
@@ -167,7 +167,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
           activeOpacity={0.7}
           disabled={disabled}
         >
-          <ChevronDown size={14} color={colors.slate[400]} />
+          <ChevronDown size={14} color="#64748B" />
         </TouchableOpacity>
       </View>
 
@@ -226,13 +226,16 @@ const styles = StyleSheet.create({
   fieldRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     paddingHorizontal: 10,
     paddingVertical: 9,
     minHeight: 46,
+  },
+  fieldFocused: {
+    borderColor: '#0284C7',
   },
   fieldDisabled: {
     opacity: 0.6,
@@ -249,13 +252,13 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.slate[800],
+    color: '#0F172A',
     flexShrink: 1,
   },
   placeholderText: {
     fontSize: 13,
     fontWeight: '500',
-    color: colors.slate[400],
+    color: '#64748B',
   },
   dueBadge: {
     paddingHorizontal: 6,

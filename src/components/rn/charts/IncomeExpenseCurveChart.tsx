@@ -64,12 +64,13 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
 
   // SVG Chart Geometry
   const chartHeight = 180;
-  const paddingLeft = 36;
-  const paddingRight = 16;
+  const svgWidth = Math.max(240, containerWidth - 28);
+  const paddingLeft = 38;
+  const paddingRight = 24;
   const paddingTop = 24;
   const paddingBottom = 30;
 
-  const innerWidth = Math.max(100, containerWidth - paddingLeft - paddingRight);
+  const innerWidth = Math.max(100, svgWidth - paddingLeft - paddingRight);
   const innerHeight = chartHeight - paddingTop - paddingBottom;
 
   const maxVal = useMemo(() => {
@@ -203,7 +204,7 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
                   activeGrouping === g && styles.groupingTextActive,
                 ]}
               >
-                {g.charAt(0).toUpperCase() + g.slice(1, 3)}
+                {g === 'daily' ? 'Daily' : g === 'weekly' ? 'Weekly' : 'Monthly'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -215,7 +216,12 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
         <View style={styles.kpiItem}>
           <View style={[styles.kpiDot, { backgroundColor: colors.income.solid }]} />
           <Text style={styles.kpiLabel}>Income: </Text>
-          <Text style={[styles.kpiValue, { color: colors.income.text }]}>
+          <Text
+            style={[styles.kpiValue, { color: colors.income.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
             {formatRupees(totalIncome)}
           </Text>
         </View>
@@ -223,7 +229,12 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
         <View style={styles.kpiItem}>
           <View style={[styles.kpiDot, { backgroundColor: colors.expense.solid }]} />
           <Text style={styles.kpiLabel}>Expense: </Text>
-          <Text style={[styles.kpiValue, { color: colors.expense.text }]}>
+          <Text
+            style={[styles.kpiValue, { color: colors.expense.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
             {formatRupees(totalExpense)}
           </Text>
         </View>
@@ -233,19 +244,19 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
       {activeCoord ? (
         <View style={styles.tooltipCard}>
           <View style={styles.tooltipHeader}>
-            <Calendar size={11} color={colors.slate[500]} />
+            <Calendar size={11} color="#E2E8F0" />
             <Text style={styles.tooltipDate}>{activeCoord.fullDate}</Text>
           </View>
           <View style={styles.tooltipMetrics}>
             <View style={styles.tooltipMetricItem}>
               <Text style={styles.tooltipMetricLabel}>Income</Text>
-              <Text style={[styles.tooltipMetricVal, { color: colors.income.text }]}>
+              <Text style={[styles.tooltipMetricVal, { color: '#6EE7B7' }]}>
                 +{formatRupees(activeCoord.income)}
               </Text>
             </View>
             <View style={styles.tooltipMetricItem}>
               <Text style={styles.tooltipMetricLabel}>Expense</Text>
-              <Text style={[styles.tooltipMetricVal, { color: colors.expense.text }]}>
+              <Text style={[styles.tooltipMetricVal, { color: '#FDA4AF' }]}>
                 -{formatRupees(activeCoord.expense)}
               </Text>
             </View>
@@ -254,7 +265,7 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
               <Text
                 style={[
                   styles.tooltipMetricVal,
-                  { color: activeCoord.net >= 0 ? colors.income.text : colors.expense.text },
+                  { color: '#FFFFFF' },
                 ]}
               >
                 {activeCoord.net >= 0 ? '+' : ''}
@@ -272,7 +283,7 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
 
       {/* SVG Canvas with PanResponder */}
       <View style={styles.chartContainer} {...panResponder.panHandlers}>
-        <Svg width={containerWidth - 28} height={chartHeight}>
+        <Svg width={svgWidth} height={chartHeight}>
           <Defs>
             {/* Income Gradient */}
             <LinearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
@@ -394,31 +405,57 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
             </>
           )}
 
-          {/* X Axis Labels */}
-          {coords.map((p, idx) => {
-            // Filter labels to prevent horizontal overlap on narrow screens
-            const showLabel =
-              coords.length <= 7 ||
-              idx === 0 ||
-              idx === coords.length - 1 ||
-              idx % Math.ceil(coords.length / 5) === 0;
+          {/* X Axis Labels with Pixel-Distance Collision Detection */}
+          {(() => {
+            if (coords.length === 0) return null;
+            const minLabelGap = 46;
+            const selectedIndices = new Set<number>();
+            selectedIndices.add(0);
 
-            if (!showLabel) return null;
+            if (coords.length > 1) {
+              const firstX = coords[0].x;
+              const lastIdx = coords.length - 1;
+              const lastX = coords[lastIdx].x;
+              let prevShownX = firstX;
 
-            return (
-              <SvgText
-                key={idx}
-                x={p.x}
-                y={paddingTop + innerHeight + 16}
-                fontSize="9"
-                fill={activeIndex === idx ? colors.brand[600] : colors.slate[400]}
-                fontWeight={activeIndex === idx ? '800' : '600'}
-                textAnchor="middle"
-              >
-                {p.label}
-              </SvgText>
-            );
-          })}
+              for (let i = 1; i < lastIdx; i++) {
+                const currX = coords[i].x;
+                if (currX - prevShownX >= minLabelGap && lastX - currX >= minLabelGap) {
+                  selectedIndices.add(i);
+                  prevShownX = currX;
+                }
+              }
+
+              if (lastX - firstX >= 32) {
+                selectedIndices.add(lastIdx);
+              }
+            }
+
+            return coords.map((p, idx) => {
+              if (!selectedIndices.has(idx)) return null;
+
+              const anchor =
+                coords.length > 1 && idx === 0
+                  ? 'start'
+                  : coords.length > 1 && idx === coords.length - 1
+                  ? 'end'
+                  : 'middle';
+
+              return (
+                <SvgText
+                  key={idx}
+                  x={p.x}
+                  y={paddingTop + innerHeight + 16}
+                  fontSize="9"
+                  fill={activeIndex === idx ? colors.brand[600] : colors.slate[400]}
+                  fontWeight={activeIndex === idx ? '800' : '600'}
+                  textAnchor={anchor}
+                >
+                  {p.label}
+                </SvgText>
+              );
+            });
+          })()}
         </Svg>
       </View>
     </View>
@@ -427,16 +464,11 @@ export const IncomeExpenseCurveChart: React.FC<IncomeExpenseCurveChartProps> = (
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 14,
     borderWidth: 1,
-    borderColor: colors.slate[200],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#E2E8F0',
     marginBottom: 14,
   },
   header: {
@@ -449,7 +481,7 @@ const styles = StyleSheet.create({
   },
   headerTitleArea: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 185,
   },
   titleRow: {
     flexDirection: 'row',
@@ -482,7 +514,7 @@ const styles = StyleSheet.create({
   },
   groupingPills: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 10,
     padding: 2,
     gap: 2,
@@ -494,20 +526,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   groupingPillActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   groupingText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[500],
+    color: '#475569',
   },
   groupingTextActive: {
-    color: colors.slate[900],
+    color: '#0369A1',
     fontWeight: '800',
   },
   kpiRow: {
@@ -546,7 +573,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.slate[200],
   },
   tooltipCard: {
-    backgroundColor: colors.slate[900],
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#1E293B',
     borderRadius: 12,
     padding: 10,
     marginBottom: 6,
@@ -560,7 +589,7 @@ const styles = StyleSheet.create({
   tooltipDate: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.slate[200],
+    color: '#FFFFFF',
   },
   tooltipMetrics: {
     flexDirection: 'row',
@@ -571,7 +600,7 @@ const styles = StyleSheet.create({
   },
   tooltipMetricLabel: {
     fontSize: 9,
-    color: colors.slate[400],
+    color: '#E2E8F0',
     textTransform: 'uppercase',
     fontWeight: '600',
   },

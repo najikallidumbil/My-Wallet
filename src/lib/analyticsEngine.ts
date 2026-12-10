@@ -1320,13 +1320,27 @@ export function calculateNetWorthTrend(
     const postNet = postDateTxs.reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
     const cash = Math.max(0, currentCashBalance - postNet);
 
-    // Khata records created on or before this month
+    // Khata records created on or before this month, using actual historical repayments up to monthEndStr
     let rec = 0;
     let pay = 0;
     for (const r of creditDebtRecords) {
       const txDate = r.transactionDate || (r.createdAt ? r.createdAt.slice(0, 10) : '');
       if (txDate <= monthEndStr) {
-        const rem = Math.max(0, r.originalAmount - (r.settledAmount || 0));
+        let settledUpToMonth = 0;
+        if (r.repayments && r.repayments.length > 0) {
+          for (const rep of r.repayments) {
+            const repDate = rep.paymentDate || (rep.createdAt ? rep.createdAt.slice(0, 10) : '');
+            if (repDate <= monthEndStr) {
+              settledUpToMonth += rep.amount || 0;
+            }
+          }
+        } else if ((r.settledAmount || 0) > 0) {
+          const settledDate = r.updatedAt ? r.updatedAt.slice(0, 10) : txDate;
+          if (settledDate <= monthEndStr) {
+            settledUpToMonth = r.settledAmount || 0;
+          }
+        }
+        const rem = Math.max(0, r.originalAmount - settledUpToMonth);
         if (r.type === 'credit') rec += rem;
         else pay += rem;
       }
@@ -1369,11 +1383,13 @@ export function calculateFinancialPositionRatios(
   totalPayable: number
 ): FinancialPositionRatios {
   const safeCash = Math.max(0, cashBalance);
-  const totalBar = safeCash + totalReceivable + totalPayable || 1;
+  const safeRec = Math.max(0, totalReceivable);
+  const safePay = Math.max(0, totalPayable);
+  const totalBar = safeCash + safeRec + safePay;
 
-  const cashSharePct = Math.round((safeCash / totalBar) * 100);
-  const receivableSharePct = Math.round((totalReceivable / totalBar) * 100);
-  const payableSharePct = Math.max(0, 100 - cashSharePct - receivableSharePct);
+  const cashSharePct = totalBar > 0 ? Math.round((safeCash / totalBar) * 1000) / 10 : 0;
+  const receivableSharePct = totalBar > 0 ? Math.round((safeRec / totalBar) * 1000) / 10 : 0;
+  const payableSharePct = totalBar > 0 ? Math.round((safePay / totalBar) * 1000) / 10 : 0;
 
   const totalAssets = safeCash + totalReceivable;
   const totalLiabilities = totalPayable;

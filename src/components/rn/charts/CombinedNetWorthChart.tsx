@@ -74,9 +74,14 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
   }, [points, activeIdx]);
 
   const formatYAxis = (num: number) => {
-    if (num >= 100000) return `₹${(num / 100000).toFixed(1)}L`;
-    if (num >= 1000) return `₹${(num / 1000).toFixed(0)}k`;
-    return `₹${num}`;
+    const sign = num < 0 ? '-' : '';
+    const abs = Math.abs(num);
+    if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1)}L`;
+    if (abs >= 1000) {
+      const k = abs / 1000;
+      return `${sign}₹${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+    }
+    return `${sign}₹${Math.round(abs)}`;
   };
 
   return (
@@ -87,13 +92,13 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
           <View style={styles.headerIconBox}>
             <Scale size={18} color={colors.overview.text} />
           </View>
-          <View>
+          <View style={styles.headerTextWrap}>
             <Text style={styles.headerTitle}>Total Net Worth Trend</Text>
             <Text style={styles.headerSubtitle}>Finance + Khata Combined Wealth Trajectory</Text>
           </View>
         </View>
 
-        {/* 6M / 12M Range Selector */}
+        {/* 6M / 12M Range Selector (Below Subtitle) */}
         <View style={styles.rangeSelector}>
           <TouchableOpacity
             style={[styles.rangeBtn, monthsCount === 6 && styles.rangeBtnActive]}
@@ -126,7 +131,7 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
       {activePoint && (
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            <View>
+            <View style={styles.heroAmountCol}>
               <Text style={styles.heroMonthLabel}>
                 {activePoint.label} Net Worth {activeIdx === null ? '(Current)' : ''}
               </Text>
@@ -135,6 +140,9 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
                   styles.heroAmount,
                   { color: activePoint.netWorth >= 0 ? colors.overview.text : colors.expense.text },
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
               >
                 {activePoint.netWorth >= 0 ? '' : '-'}{formatRupees(Math.abs(activePoint.netWorth))}
               </Text>
@@ -173,16 +181,35 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
       {/* SVG Net Worth Curve */}
       {(() => {
         const chartH = 175;
-        const padL = 42;
-        const padR = 14;
+        const padL = 46;
+        const padR = 24;
         const padT = 16;
         const padB = 26;
         const innerW = Math.max(100, chartWidth - padL - padR);
         const innerH = chartH - padT - padB;
 
         const netValues = points.map((p) => p.netWorth);
-        const minVal = Math.min(0, ...netValues);
-        const maxVal = Math.max(100, ...netValues);
+        const dataMin = netValues.length > 0 ? Math.min(0, ...netValues) : 0;
+        const dataMax = netValues.length > 0 ? Math.max(0, ...netValues) : 100;
+
+        // Compute clean, rounded Y-axis tick intervals (supporting positive, zero & negative values)
+        let minVal = 0;
+        let maxVal = 100;
+        let ticks: number[] = [0, 50, 100];
+        if (dataMax > dataMin) {
+          const rawSpan = dataMax - dataMin;
+          const roughStep = rawSpan / 3;
+          const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+          const norm = roughStep / mag;
+          const niceMult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+          const niceStep = Math.max(1, niceMult * mag);
+          minVal = Math.floor(dataMin / niceStep) * niceStep;
+          maxVal = Math.ceil(dataMax / niceStep) * niceStep;
+          ticks = [];
+          for (let v = minVal; v <= maxVal + niceStep * 0.001; v += niceStep) {
+            ticks.push(Math.round(v));
+          }
+        }
         const range = maxVal - minVal || 1;
 
         const stepX = innerW / Math.max(1, points.length - 1);
@@ -204,8 +231,13 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
           }
         }
 
+        const baseY =
+          minVal < 0 && maxVal > 0
+            ? padT + innerH - ((0 - minVal) / range) * innerH
+            : padT + innerH;
+
         const areaD = coords.length > 0
-          ? `${pathD} L ${coords[coords.length - 1].x} ${padT + innerH} L ${coords[0].x} ${padT + innerH} Z`
+          ? `${pathD} L ${coords[coords.length - 1].x} ${baseY} L ${coords[0].x} ${baseY} Z`
           : '';
 
         return (
@@ -213,15 +245,15 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
             <Svg width={chartWidth} height={chartH}>
               <Defs>
                 <LinearGradient id="netWorthAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={colors.overview.solid} stopOpacity="0.25" />
+                  <Stop offset="0" stopColor={colors.overview.solid} stopOpacity="0.08" />
                   <Stop offset="1" stopColor={colors.overview.solid} stopOpacity="0.0" />
                 </LinearGradient>
               </Defs>
 
-              {/* Grid Lines */}
-              {[0, 0.5, 1].map((r, idx) => {
-                const y = padT + innerH * (1 - r);
-                const val = Math.round(minVal + range * r);
+              {/* Clean Rounded Grid Lines */}
+              {ticks.map((val, idx) => {
+                const y = padT + innerH - ((val - minVal) / range) * innerH;
+                const isZero = val === 0;
                 return (
                   <G key={idx}>
                     <Line
@@ -229,8 +261,8 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
                       y1={y}
                       x2={padL + innerW}
                       y2={y}
-                      stroke={colors.slate[200]}
-                      strokeDasharray={r === 0 ? undefined : '3,3'}
+                      stroke={isZero ? colors.slate[300] : colors.slate[200]}
+                      strokeDasharray={isZero ? undefined : '3,3'}
                       strokeWidth={1}
                     />
                     <SvgText
@@ -260,40 +292,72 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
                 />
               ) : null}
 
-              {/* Data points */}
-              {coords.map((c, i) => {
-                const isSelected = activeIdx === i;
-                return (
-                  <G key={i} onPress={() => setActiveIdx(isSelected ? null : i)}>
-                    {isSelected && (
+              {/* Data points & Collision-Free X-Axis Labels */}
+              {(() => {
+                const minLabelGap = 36;
+                const selectedLabels = new Set<number>();
+                if (coords.length > 0) {
+                  selectedLabels.add(0);
+                  if (coords.length > 1) {
+                    const lastIdx = coords.length - 1;
+                    const firstX = coords[0].x;
+                    const lastX = coords[lastIdx].x;
+                    let prevX = firstX;
+                    for (let i = 1; i < lastIdx; i++) {
+                      if (coords[i].x - prevX >= minLabelGap && lastX - coords[i].x >= minLabelGap) {
+                        selectedLabels.add(i);
+                        prevX = coords[i].x;
+                      }
+                    }
+                    if (lastX - firstX >= 28) {
+                      selectedLabels.add(lastIdx);
+                    }
+                  }
+                }
+
+                return coords.map((c, i) => {
+                  const isSelected = activeIdx === i;
+                  const showLabel = selectedLabels.has(i);
+                  const anchor =
+                    coords.length > 1 && i === 0
+                      ? 'start'
+                      : coords.length > 1 && i === coords.length - 1
+                      ? 'end'
+                      : 'middle';
+                  return (
+                    <G key={i} onPress={() => setActiveIdx(isSelected ? null : i)}>
+                      {isSelected && (
+                        <Circle
+                          cx={c.x}
+                          cy={c.y}
+                          r={8}
+                          fill={`${colors.overview.solid}30`}
+                        />
+                      )}
                       <Circle
                         cx={c.x}
                         cy={c.y}
-                        r={8}
-                        fill={`${colors.overview.solid}30`}
+                        r={isSelected ? 4.5 : 3}
+                        fill={colors.white}
+                        stroke={colors.overview.solid}
+                        strokeWidth={2}
                       />
-                    )}
-                    <Circle
-                      cx={c.x}
-                      cy={c.y}
-                      r={isSelected ? 4.5 : 3}
-                      fill={colors.white}
-                      stroke={colors.overview.solid}
-                      strokeWidth={2}
-                    />
-                    <SvgText
-                      x={c.x}
-                      y={chartH - 6}
-                      fontSize="8"
-                      fill={isSelected ? colors.overview.text : colors.slate[500]}
-                      fontWeight={isSelected ? '700' : '500'}
-                      textAnchor="middle"
-                    >
-                      {c.label}
-                    </SvgText>
-                  </G>
-                );
-              })}
+                      {showLabel && (
+                        <SvgText
+                          x={c.x}
+                          y={chartH - 6}
+                          fontSize="8"
+                          fill={isSelected ? colors.overview.text : colors.slate[500]}
+                          fontWeight={isSelected ? '700' : '500'}
+                          textAnchor={anchor}
+                        >
+                          {c.label}
+                        </SvgText>
+                      )}
+                    </G>
+                  );
+                });
+              })()}
             </Svg>
             <Text style={styles.chartTip}>Tap any point on the curve to inspect that month's position</Text>
           </View>
@@ -309,33 +373,39 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
 
         {/* 3-Color Horizontal Stack Bar */}
         <View style={styles.stackBarBg}>
-          <View
-            style={[
-              styles.stackBarSeg,
-              {
-                width: `${Math.max(4, ratios.cashSharePct)}%`,
-                backgroundColor: colors.income.solid,
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.stackBarSeg,
-              {
-                width: `${Math.max(4, ratios.receivableSharePct)}%`,
-                backgroundColor: colors.receivable.solid,
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.stackBarSeg,
-              {
-                width: `${Math.max(4, ratios.payableSharePct)}%`,
-                backgroundColor: colors.payable.solid,
-              },
-            ]}
-          />
+          {ratios.cashSharePct > 0 && (
+            <View
+              style={[
+                styles.stackBarSeg,
+                {
+                  width: `${ratios.cashSharePct}%`,
+                  backgroundColor: colors.income.solid,
+                },
+              ]}
+            />
+          )}
+          {ratios.receivableSharePct > 0 && (
+            <View
+              style={[
+                styles.stackBarSeg,
+                {
+                  width: `${ratios.receivableSharePct}%`,
+                  backgroundColor: colors.receivable.solid,
+                },
+              ]}
+            />
+          )}
+          {ratios.payableSharePct > 0 && (
+            <View
+              style={[
+                styles.stackBarSeg,
+                {
+                  width: `${ratios.payableSharePct}%`,
+                  backgroundColor: colors.payable.solid,
+                },
+              ]}
+            />
+          )}
         </View>
 
         {/* 3 Pillar Cards */}
@@ -343,37 +413,37 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
           {/* Pillar 1: Liquid Cash */}
           <View style={styles.pillarCard}>
             <View style={styles.pillarTag}>
-              <View style={[styles.dot, { backgroundColor: colors.income.solid }]} />
-              <Text style={styles.pillarLabel}>Liquid Cash</Text>
+              <View style={[styles.dot, { backgroundColor: '#047857' }]} />
+              <Text style={styles.pillarLabel} numberOfLines={1}>Liquid Cash</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.income.text }]}>
+            <Text style={[styles.pillarAmount, { color: '#047857' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
               {formatRupees(ratios.cashBalance)}
             </Text>
-            <Text style={styles.pillarPct}>{ratios.cashSharePct}% share</Text>
+            <Text style={styles.pillarPct} numberOfLines={1}>{ratios.cashSharePct}% share</Text>
           </View>
 
           {/* Pillar 2: Receivable */}
           <View style={styles.pillarCard}>
             <View style={styles.pillarTag}>
-              <View style={[styles.dot, { backgroundColor: colors.receivable.solid }]} />
-              <Text style={styles.pillarLabel}>Receivable</Text>
+              <View style={[styles.dot, { backgroundColor: '#0369A1' }]} />
+              <Text style={styles.pillarLabel} numberOfLines={1}>Receivable</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.receivable.text }]}>
+            <Text style={[styles.pillarAmount, { color: '#0369A1' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
               {formatRupees(ratios.totalReceivable)}
             </Text>
-            <Text style={styles.pillarPct}>{ratios.receivableSharePct}% share</Text>
+            <Text style={styles.pillarPct} numberOfLines={1}>{ratios.receivableSharePct}% share</Text>
           </View>
 
           {/* Pillar 3: Payable */}
           <View style={styles.pillarCard}>
             <View style={styles.pillarTag}>
-              <View style={[styles.dot, { backgroundColor: colors.payable.solid }]} />
-              <Text style={styles.pillarLabel}>Payable</Text>
+              <View style={[styles.dot, { backgroundColor: '#B45309' }]} />
+              <Text style={styles.pillarLabel} numberOfLines={1}>Payable</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.payable.text }]}>
+            <Text style={[styles.pillarAmount, { color: '#B45309' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
               {formatRupees(ratios.totalPayable)}
             </Text>
-            <Text style={styles.pillarPct}>{ratios.payableSharePct}% share</Text>
+            <Text style={styles.pillarPct} numberOfLines={1}>{ratios.payableSharePct}% share</Text>
           </View>
         </View>
 
@@ -383,8 +453,10 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
           <Text style={styles.liquidityText}>
             {ratios.totalPayable === 0
               ? 'Zero Debt: 100% of your assets are unencumbered.'
+              : ratios.liquidityRatio >= 1.5
+              ? `Strong Liquidity: Cash in hand covers ${(ratios.liquidityRatio * 100).toFixed(0)}% of your payables.`
               : ratios.liquidityRatio >= 1
-              ? `Healthy Liquidity: Cash in hand covers ${(ratios.liquidityRatio * 100).toFixed(0)}% of your payables.`
+              ? `Full Coverage: Cash covers ${(ratios.liquidityRatio * 100).toFixed(0)}% of payables (keep building a buffer).`
               : `Liquidity Watch: Cash in hand covers ${(ratios.liquidityRatio * 100).toFixed(0)}% of pending payables.`}
           </Text>
         </View>
@@ -395,28 +467,28 @@ export const CombinedNetWorthChart: React.FC<CombinedNetWorthChartProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#E2E8F0',
     padding: 16,
     marginBottom: 16,
-    shadowColor: colors.slate[900],
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 10,
     marginBottom: 12,
   },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    width: '100%',
+  },
+  headerTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   headerIconBox: {
     width: 36,
@@ -438,9 +510,10 @@ const styles = StyleSheet.create({
   },
   rangeSelector: {
     flexDirection: 'row',
-    backgroundColor: colors.slate[100],
+    backgroundColor: '#F1F5F9',
     borderRadius: 8,
     padding: 2,
+    alignSelf: 'flex-start',
   },
   rangeBtn: {
     paddingHorizontal: 8,
@@ -448,20 +521,15 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   rangeBtnActive: {
-    backgroundColor: colors.white,
-    shadowColor: colors.slate[900],
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 1,
+    backgroundColor: '#E0F2FE',
   },
   rangeBtnText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.slate[500],
+    color: '#475569',
   },
   rangeBtnTextActive: {
-    color: colors.brand[700],
+    color: '#0369A1',
     fontWeight: '700',
   },
   heroCard: {
@@ -474,9 +542,15 @@ const styles = StyleSheet.create({
   },
   heroTopRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
     marginBottom: 8,
+  },
+  heroAmountCol: {
+    flex: 1,
+    minWidth: 170,
   },
   heroMonthLabel: {
     fontSize: 10,
@@ -498,6 +572,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
+    flexShrink: 0,
   },
   heroBadgeText: {
     fontSize: 10,
@@ -506,8 +581,10 @@ const styles = StyleSheet.create({
   },
   heroBreakdownRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: colors.slate[200],
@@ -516,6 +593,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    minWidth: '45%',
   },
   dot: {
     width: 7,
@@ -567,15 +645,17 @@ const styles = StyleSheet.create({
   },
   pillarsRow: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     gap: 8,
   },
   pillarCard: {
     flex: 1,
-    backgroundColor: colors.slate[50],
+    minWidth: 0,
+    backgroundColor: '#F8FAFC',
     padding: 10,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.slate[200],
+    borderColor: '#E2E8F0',
   },
   pillarTag: {
     flexDirection: 'row',

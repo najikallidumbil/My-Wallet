@@ -95,6 +95,7 @@ import {
   calculateAccountBalances,
   calculateBudgetProgress,
 } from '../lib/financialEngine';
+import { deduplicateDefaultAccounts } from '../lib/accountDeduplication';
 
 interface WalletContextType {
   // Hydration state
@@ -424,7 +425,9 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (localTxs.length > 0) setTransactions(localTxs);
           if (localKhata.length > 0) setCreditDebtRecords(localKhata);
           if (localPeople.length > 0) setPeople(localPeople);
-          if (localAccs.length > 0) setAccounts(localAccs);
+          if (localAccs.length > 0) {
+            setAccounts(deduplicateDefaultAccounts(localAccs, localTxs, localTransfers));
+          }
           if (localTransfers.length > 0) setAccountTransfers(localTransfers);
           setPendingSyncCount(pendingCnt);
         } catch (sqliteErr) {
@@ -640,7 +643,15 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (Array.isArray(cached.transactions) && cached.transactions.length > 0) setTransactions(cached.transactions);
             if (Array.isArray(cached.creditDebtRecords) && cached.creditDebtRecords.length > 0) setCreditDebtRecords(cached.creditDebtRecords);
             if (Array.isArray(cached.people) && cached.people.length > 0) setPeople(cached.people);
-            if (Array.isArray(cached.accounts) && cached.accounts.length > 0) setAccounts(cached.accounts);
+            if (Array.isArray(cached.accounts) && cached.accounts.length > 0) {
+              setAccounts(
+                deduplicateDefaultAccounts(
+                  cached.accounts,
+                  cached.transactions || [],
+                  cached.accountTransfers || []
+                )
+              );
+            }
             if (Array.isArray(cached.budgets) && cached.budgets.length > 0) setBudgets(cached.budgets);
             if (Array.isArray(cached.accountTransfers) && cached.accountTransfers.length > 0) setAccountTransfers(cached.accountTransfers);
             if (Array.isArray(cached.categories) && cached.categories.length > 0) setCategories(cached.categories);
@@ -687,7 +698,15 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           new Map((cloudData.people || []).map((p) => [p.id, p])).values()
         );
         setPeople(uniqueCloudPeople);
-        setAccounts(cloudData.accounts && cloudData.accounts.length > 0 ? cloudData.accounts : INITIAL_ACCOUNTS);
+        const rawCloudAccounts =
+          cloudData.accounts && cloudData.accounts.length > 0 ? cloudData.accounts : INITIAL_ACCOUNTS;
+        setAccounts(
+          deduplicateDefaultAccounts(
+            rawCloudAccounts,
+            cloudData.transactions || [],
+            cloudData.accountTransfers || []
+          )
+        );
         setBudgets(cloudData.budgets || []);
         setAccountTransfers(cloudData.accountTransfers || []);
         if (cloudData.categories && cloudData.categories.length > 0) {
@@ -1049,12 +1068,15 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [user]);
 
   const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>): Promise<Transaction | undefined> => {
-    let updatedTx: Transaction | undefined;
+    const existingTx = transactions.find((tx) => tx.id === id);
+    const updatedTx: Transaction | undefined = existingTx
+      ? { ...existingTx, ...updates, updatedAt: new Date().toISOString() }
+      : undefined;
+
     setTransactions((prev) =>
       prev.map((tx) => {
         if (tx.id !== id) return tx;
-        updatedTx = { ...tx, ...updates, updatedAt: new Date().toISOString() };
-        return updatedTx;
+        return updatedTx || { ...tx, ...updates, updatedAt: new Date().toISOString() };
       })
     );
 
@@ -1076,7 +1098,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     return updatedTx;
-  }, [user]);
+  }, [user, transactions]);
 
   const deleteTransaction = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
     await deleteLocalTransaction(id);
@@ -1419,33 +1441,55 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [user]);
 
   const updateAccount = useCallback(async (id: string, updates: Partial<Account>): Promise<void> => {
-    let updatedAcc: Account | undefined;
-    setAccounts((prev) =>
-      prev.map((a) => {
-        if (a.id !== id) return a;
-        updatedAcc = { ...a, ...updates };
-        return updatedAcc;
-      })
-    );
+    const existing = accounts.find((a) => a.id === id);
+    if (!existing) return;
 
-    if (updatedAcc) {
-      await saveLocalAccount(updatedAcc, user?.id || '', 'PENDING');
-      if (user?.id) {
-        await enqueueSync({
-          userId: user.id,
-          tableName: 'accounts',
-          recordId: updatedAcc.id,
-          operation: 'UPSERT',
-          payload: updatedAcc,
-        });
-        if (isOnlineSync()) {
-          drainSyncQueue(user.id).catch(() => {});
-        }
+    const updatedAcc: Account = { ...existing, ...updates };
+    setAccounts((prev) => prev.map((a) => (a.id === id ? updatedAcc : a)));
+
+    await saveLocalAccount(updatedAcc, user?.id || '', 'PENDING');
+    if (user?.id) {
+      await enqueueSync({
+        userId: user.id,
+        tableName: 'accounts',
+        recordId: updatedAcc.id,
+        operation: 'UPSERT',
+        payload: updatedAcc,
+      });
+      if (isOnlineSync()) {
+        drainSyncQueue(user.id).catch(() => {});
       }
     }
-  }, [user]);
+  }, [accounts, user]);
 
   const deleteAccount = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const target = accounts.find((a) => a.id === id);
+    if (!target) {
+      return { success: false, error: 'Account not found.' };
+    }
+    if (target.isDefault || ['acc-cash', 'acc-bank', 'acc-upi'].includes(target.id)) {
+      return { success: false, error: 'Default system accounts cannot be deleted.' };
+    }
+
+    const hasTx = transactions.some((t) => t.accountId === id);
+    const hasTr = accountTransfers.some(
+      (tr) => tr.fromAccountId === id || tr.toAccountId === id
+    );
+    if (hasTx || hasTr) {
+      return {
+        success: false,
+        error: 'Cannot delete an account with linked transactions or transfers.',
+      };
+    }
+
+    const computed = calculateAccountBalances([target], transactions, accountTransfers)[0];
+    if (Math.abs(computed?.currentBalance || 0) > 0.01) {
+      return {
+        success: false,
+        error: 'Cannot delete an account with a non-zero balance. Transfer funds first.',
+      };
+    }
+
     await deleteLocalAccount(id);
     if (user?.id) {
       await enqueueSync({
@@ -1461,7 +1505,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     setAccounts((prev) => prev.filter((a) => a.id !== id));
     return { success: true };
-  }, [user]);
+  }, [accounts, transactions, accountTransfers, user]);
 
   const transferBetweenAccounts = useCallback(async (
     fromAccountId: string,

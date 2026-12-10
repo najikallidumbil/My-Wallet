@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { colors } from '../../../theme/colors';
 import { formatRupees } from '../../../lib/currency';
 import { useResponsive } from '../../../lib/useResponsive';
+import { Transaction } from '../../../types';
 import {
   ReportType,
   PdfReportFilterOptions,
@@ -42,6 +43,13 @@ import {
   getReportTitle,
 } from '../../../services/pdfReportService';
 
+interface FilteredExportContext {
+  transactions: Transaction[];
+  startDate?: string;
+  endDate?: string;
+  filterLabels: string[];
+}
+
 interface PdfReportModalProps {
   visible: boolean;
   onClose: () => void;
@@ -49,6 +57,7 @@ interface PdfReportModalProps {
   initialStartDate?: string;
   initialEndDate?: string;
   initialPersonId?: string;
+  filteredExportContext?: FilteredExportContext | null;
 }
 
 const REPORT_TYPE_CONFIG: {
@@ -130,6 +139,7 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
   initialStartDate,
   initialEndDate,
   initialPersonId,
+  filteredExportContext = null,
 }) => {
   const { transactions, creditDebtRecords, categories, accounts, personSummaries } = useWallet();
   const { user, profile } = useAuth();
@@ -151,6 +161,17 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('');
   const [selectedPerson, setSelectedPerson] = useState<string>(initialPersonId || '');
   const [reportTitleInput, setReportTitleInput] = useState<string>('');
+  const [exportScope, setExportScope] = useState<'filtered' | 'all'>('all');
+
+  const hasFilteredContext = Boolean(
+    filteredExportContext && filteredExportContext.filterLabels.length > 0
+  );
+
+  useEffect(() => {
+    if (visible) {
+      setExportScope(hasFilteredContext ? 'filtered' : 'all');
+    }
+  }, [visible, hasFilteredContext]);
 
   // Processing state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -187,10 +208,11 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
 
   // Preview Data Summary
   const filterOptions: PdfReportFilterOptions = useMemo(() => {
+    const useFilteredScope = hasFilteredContext && exportScope === 'filtered' && filteredExportContext;
     return {
       reportType,
-      startDate,
-      endDate,
+      startDate: useFilteredScope ? (filteredExportContext.startDate || '') : startDate,
+      endDate: useFilteredScope ? (filteredExportContext.endDate || '') : endDate,
       title: reportTitleInput.trim() || undefined,
       transactionTypeFilter: txTypeFilter,
       selectedCategoryId: selectedCategory || undefined,
@@ -198,8 +220,24 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
       selectedPersonId: selectedPerson || undefined,
       userName: profile?.fullName || user?.email?.split('@')[0] || 'Account Holder',
       userEmail: user?.email || undefined,
+      preFilteredTransactions: useFilteredScope ? filteredExportContext.transactions : undefined,
+      appliedFiltersSummary: useFilteredScope ? filteredExportContext.filterLabels : undefined,
     };
-  }, [reportType, startDate, endDate, reportTitleInput, txTypeFilter, selectedCategory, selectedSubcategory, selectedPerson, profile, user]);
+  }, [
+    hasFilteredContext,
+    exportScope,
+    filteredExportContext,
+    reportType,
+    startDate,
+    endDate,
+    reportTitleInput,
+    txTypeFilter,
+    selectedCategory,
+    selectedSubcategory,
+    selectedPerson,
+    profile,
+    user,
+  ]);
 
   const previewData = useMemo(() => {
     return filterReportData(
@@ -302,6 +340,56 @@ export const PdfReportModal: React.FC<PdfReportModalProps> = ({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            {/* Optional Export Scope Toggle when opened from filtered Finance list */}
+            {hasFilteredContext && filteredExportContext && (
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>EXPORT SCOPE</Text>
+                <View style={styles.scopeTabs}>
+                  <TouchableOpacity
+                    style={[
+                      styles.scopeTab,
+                      exportScope === 'filtered' && styles.scopeTabActive,
+                    ]}
+                    onPress={() => setExportScope('filtered')}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.scopeTabText,
+                        exportScope === 'filtered' && styles.scopeTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Filtered ({filteredExportContext.transactions.length})
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.scopeTab,
+                      exportScope === 'all' && styles.scopeTabActive,
+                    ]}
+                    onPress={() => setExportScope('all')}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.scopeTabText,
+                        exportScope === 'all' && styles.scopeTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      All Transactions
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {exportScope === 'filtered' && (
+                  <Text style={styles.scopeFiltersText}>
+                    Filters: {filteredExportContext.filterLabels.join(' • ')}
+                  </Text>
+                )}
+              </View>
+            )}
+
             {/* 1. Report Type Selector */}
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>1. SELECT REPORT TYPE</Text>
@@ -1048,5 +1136,37 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.slate[700],
+  },
+  scopeTabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.slate[100],
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
+  },
+  scopeTab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  scopeTabActive: {
+    backgroundColor: colors.brand[100],
+  },
+  scopeTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.slate[600],
+  },
+  scopeTabTextActive: {
+    fontWeight: '800',
+    color: colors.brand[700],
+  },
+  scopeFiltersText: {
+    fontSize: 11,
+    color: colors.brand[700],
+    marginTop: 6,
+    lineHeight: 15,
   },
 });

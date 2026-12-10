@@ -54,7 +54,7 @@ export const TypeSelectorModal: React.FC<TypeSelectorModalProps> = ({
       description: 'Lend money to someone (Khata receivable they owe you)',
       tag: 'Khata Receivable',
       color: colors.receivable.solid,
-      bgColor: colors.receivable.bg,
+      bgColor: '#EFF6FF',
       textColor: colors.receivable.text,
       icon: <ArrowUpRight size={22} color={colors.receivable.solid} />,
     },
@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   optionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.slate[50],
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.slate[200],
     borderRadius: 18,
